@@ -1,0 +1,126 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  9 / BlastFOAM                         |
+|   \\  /    A nd           | Web:      www.OpenFOAM.org                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      controlDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+application     blastFoam;
+
+startFrom       startTime;
+
+startTime       0;
+
+stopAt          endTime;
+
+endTime         {{ end_time | default(0.05) }};
+
+deltaT          {{ delta_t | default('1e-7') }};
+
+writeControl    adjustableRunTime;
+
+writeInterval   {{ write_interval | default(0.002) }};
+
+cycleWrite      0;
+
+writeFormat     ascii;
+
+writePrecision  6;
+
+writeCompression off;
+
+timeFormat      general;
+
+timePrecision   12;
+
+runTimeModifiable true;
+
+adjustTimeStep  yes;
+
+maxCo           {{ max_co | default(0.5) }};
+
+maxDeltaT       {{ max_delta_t | default(1e-3) }};
+
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+functions
+{
+    impulse
+    {
+        type            impulse;
+        executeControl  timeStep;
+        executeInterval 1;
+        writeControl    writeTime;
+        pRef            {{ p_ref | default(101325) }};
+    }
+
+    overpressure
+    {
+        type            overpressure;
+        executeControl  timeStep;
+        executeInterval 1;
+        writeControl    writeTime;
+        store           yes;
+        pRef            {{ p_ref | default(101325) }};
+    }
+
+    maxPImpulse
+    {
+        type            fieldMinMax;
+        writeControl    writeTime;
+        fields
+        (
+            overpressure
+            impulse
+        );
+    }
+{% if probe_locations %}
+
+    pressureProbes
+    {
+        type            probes;
+        libs            ("libsampling.so");
+        writeControl    timeStep;
+        writeInterval   {{ probe_write_interval | default(10) }};
+        fields          (p overpressure);
+        probeLocations
+        (
+{% for pt in probe_locations %}
+            ({{ pt[0] }} {{ pt[1] }} {{ pt[2] }})
+{% endfor %}
+        );
+    }
+{% endif %}
+
+    wallOverpressure
+    {
+        type            surfaces;
+        libs            ("libsampling.so");
+        writeControl    runTime;
+        writeInterval   {{ wall_write_interval | default(0.0005) }};
+        surfaceFormat   vtk;
+        fields          (p overpressure impulse);
+        interpolationScheme cell;
+        surfaces
+        (
+            buildingWalls
+            {
+                type        patch;
+                patches     ({{ case_name }});
+                interpolate false;
+            }
+        );
+    }
+}
+
+// ************************************************************************* //

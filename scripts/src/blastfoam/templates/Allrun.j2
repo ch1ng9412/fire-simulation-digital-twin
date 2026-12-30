@@ -1,0 +1,35 @@
+#!/bin/sh
+cd "${0%/*}" || exit 1    # run from this directory
+
+# Source tutorial run functions
+. "$WM_PROJECT_DIR/bin/tools/RunFunctions"
+
+# -- Create ParaView placeholder file
+touch {{ case_name }}.foam
+
+# -- Pre-process the STL geometry
+runApplication surfaceFeatures || exit 1
+
+# -- Create background fluid mesh
+runApplication blockMesh || exit 1
+
+# -- Decompose mesh for parallel execution
+runApplication decomposePar -copyZero || exit 1
+
+# -- Cut building geometry from STL
+runParallel snappyHexMesh -overwrite || exit 1
+
+# -- Add internal patch required by BlastFOAM AMR dynamic load balancing
+runParallel addEmptyPatch internalPatch internal -overwrite || exit 1
+
+# -- Initialize explosive charge and refined fields
+runParallel setRefinedFields || exit 1
+
+# -- Run BlastFOAM solver
+runParallel $(getApplication) || exit 1
+
+# -- Note: BlastFOAM adaptiveFvMesh uses dynamic AMR load balancing, so standard
+#    reconstructPar is not applicable. Open "{{ case_name }}.foam" in ParaView with
+#    Case Type = "Decomposed Case"; postProcessing/ outputs are already globally merged.
+
+# ----------------------------------------------------------------- end-of-file

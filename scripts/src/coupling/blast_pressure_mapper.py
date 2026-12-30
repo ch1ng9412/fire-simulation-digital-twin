@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""BlastFOAM 建築牆面 VTK 超壓時程 → Abaqus 結構面載重 (*AMPLITUDE + *DSLOAD) 空間映射模組。
+
+功能：
+  1. 讀取 `postProcessing/wallOverpressure/<t>/overpressure_buildingWalls.vtk` 與
+     `impulse_buildingWalls.vtk` 全部時間快照，計算各 VTK 牆面網格的中心座標。
+  2. 以 `scipy.spatial.cKDTree` 將每一時間步的 BlastFOAM 牆面超壓映射到 Abaqus
+     結構單元中心（依構件群組 + 空間子區域分區聚合，避免為上千單元建立過多重複曲線）。
+  3. 同步解析高頻 `postProcessing/pressureProbes/0/overpressure`（260 步時序），
+     記錄峰值超壓、波前到達時間與負壓相，供報告書檢核。
+  4. 匯出：
+     - `abaqus_surface_overpressure.csv`（每單元的峰值超壓、衝量與時程摘要）
+     - `abaqus_blast_amplitudes.inp`（標準 Abaqus `*AMPLITUDE`、`*ELSET` 與 `*DSLOAD` 載重卡）
+     - `blast_mapping_summary.json`（完整統計與探針峰值彙整）
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Optional
+
+import numpy as np
+import pandas as pd
+import pyvista as pv
+from scipy.spatial import cKDTree
+
+from src.coupling.structural_mesh import StructuralMesh
+
+
+@dataclass
+class ProbeSeries:
+    times_s: np.ndarray
+    probe_coords: list[tuple[float, float, float]]
+    overpressure_pa: np.ndarray  # shape (n_t, n_probes)
+
+
+@dataclass
+class BlastMappingResult:
+    times_s: list[float]
+    n_elements: int
+    n_load_zones: int
+    max_mapped_overpressure_pa: float
+    min_mapped_overpressure_pa: float
+    max_mapped_impulse_pa_s: float
+    max_nn_distance_m: float
+    element_df: pd.DataFrame
+    zone_histories_pa: dict[str, list[tuple[float, float]]]
+    probe_series: Optional[ProbeSeries]
+    csv_path: Path
+    inp_path: Path
+    summary_json_path: Path
+
+
+def read_blastfoam_probes(blast_case_dir: Path | str) -> Optional[ProbeSeries]:
+    """讀取 BlastFOAM `postProcessing/pressureProbes/0/overpressure` 探針時程。"""
+    probe_file = Path(blast_case_dir) / "postProcessing" / "pressureProbes" / "0" / "overpressure"
+    if not probe_file.exists():
+        return None
+
+    coords: list[tuple[float, float, float]] = []
+    data_lines: list[str] = []
+    for raw in probe_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            # 格式: # Probe 0 (263.546 172.755 0.382)
+            if "Probe" in line and "(" in line and ")" in line:
+                inner = line[line.index("(") + 1 : line.index(")")]
+                nums = [float(v) for v in inner.split()]
+                if len(nums) == 3:
+                    coords.append((nums[0], nums[1], nums[2]))
+        else:
+            data_lines.append(line)
+
+    if not data_lines:
+        return None
+
+    arr = np.loadtxt(data_lines)
+    if arr.ndim == 1:
+        arr = arr[None, :]
+    return ProbeSeries(
+        times_s=arr[:, 0],
+        probe_coords=coords,
+        overpressure_pa=arr[:, 1:],
+    )
+
+
+def _extract_vtk_centers_and_values(vtk_path: Path) -> tuple[np.ndarray, np.ndarray]:
+    mesh = pv.read(str(vtk_path))
+    if mesh.cell_data:
+        key = list(mesh.cell_data.keys())[0]
+        vals = np.asarray(mesh.cell_data[key], dtype=np.float64)
+        centers = np.asarray(mesh.cell_centers().points, dtype=np.float64)
+    elif mesh.point_data:
+        key = list(mesh.point_data.keys())[0]
+        vals = np.asarray(mesh.point_data[key], dtype=np.float64)
+        centers = np.asarray(mesh.points, dtype=np.float64)
+    else:
+        raise ValueError(f"VTK 檔案不含任何 cell_data 或 point_data：{vtk_path}")
+    valid = np.isfinite(vals)
+    return centers[valid], vals[valid]
+
+
+def load_wall_vtk_snapshots(
+    blast_case_dir: Path | str,
+) -> tuple[list[float], list[tuple[np.ndarray, np.ndarray]], list[Optional[tuple[np.ndarray, np.ndarray]]]]:
+    """載入 `postProcessing/wallOverpressure/` 下全部時間步的牆面超壓與衝量 VTK。"""
+    wo_dir = Path(blast_case_dir) / "postProcessing" / "wallOverpressure"
+    if not wo_dir.exists():
+        raise FileNotFoundError(f"找不到 BlastFOAM 牆面超壓輸出目錄：{wo_dir}")
+
+    t_dirs = sorted(
+        (d for d in wo_dir.iterdir() if d.is_dir()),
+        key=lambda d: float(d.name),
+    )
+    if not t_dirs:
+        raise RuntimeError(f"{wo_dir} 中沒有任何時間步子目錄。")
+
+    times: list[float] = []
+    ov_snaps: list[tuple[np.ndarray, np.ndarray]] = []
+    imp_snaps: list[Optional[tuple[np.ndarray, np.ndarray]]] = []
+
+    for d in t_dirs:
+        ov_files = sorted(d.glob("overpressure_*.vtk"))
+        if not ov_files:
+            continue
+        times.append(float(d.name))
+        # 合併同一時間步內全部牆面 patch VTK，避免多 patch 時漏讀
+        ov_parts = [_extract_vtk_centers_and_values(fp) for fp in ov_files]
+        ov_pts = np.vstack([p[0] for p in ov_parts])
+        ov_vals = np.concatenate([p[1] for p in ov_parts])
+        ov_snaps.append((ov_pts, ov_vals))
+
+        imp_files = sorted(d.glob("impulse_*.vtk"))
+        if imp_files:
+            imp_parts = [_extract_vtk_centers_and_values(fp) for fp in imp_files]
+            imp_snaps.append(
+                (
+                    np.vstack([p[0] for p in imp_parts]),
+                    np.concatenate([p[1] for p in imp_parts]),
+                )
+            )
+        else:
+            imp_snaps.append(None)
+
+    if not times:
+        raise RuntimeError(f"在 {wo_dir} 中找不到任何 overpressure_*.vtk 檔案。")
+    return times, ov_snaps, imp_snaps
+
+
+def _assign_load_zones(
+    mesh: StructuralMesh,
+    peak_overpressure_pa: np.ndarray,
+    *,
+    zone_grid_m: float = 4.0,
+) -> list[str]:
+    """依結構構件類型 + 空間網格（預設每 4m 一區）劃分 Abaqus 載重分區。"""
+    eid_to_component: dict[int, str] = {}
+    for comp_name, eids in mesh.elsets.items():
+        for eid in eids:
+            eid_to_component[int(eid)] = comp_name
+
+    zones: list[str] = []
+    mins = mesh.elem_centroids.min(axis=0)
+    for idx, eid in enumerate(mesh.elem_ids):
+        comp = eid_to_component.get(int(eid), "STRUCT")
+        c = mesh.elem_centroids[idx]
+        ix = int(np.floor((c[0] - mins[0]) / zone_grid_m))
+        iy = int(np.floor((c[1] - mins[1]) / zone_grid_m))
+        zones.append(f"{comp}_X{ix}_Y{iy}")
+    return zones
+
+
+def map_blast_pressure_to_abaqus(
+    blast_case_dir: Path | str,
+    mesh: StructuralMesh,
+    output_dir: Path | str,
+    *,
+    k_neighbors: int = 6,
+    max_search_dist_m: float = 2.0,
+    zone_grid_m: float = 4.0,
+    min_zone_peak_pa: float = 500.0,
+) -> BlastMappingResult:
+    """將 BlastFOAM 牆面超壓 VTK 時序映射至 Abaqus 結構單元並匯出 `*AMPLITUDE` / `*DSLOAD`。"""
+    out_dir = Path(output_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    times, ov_snaps, imp_snaps = load_wall_vtk_snapshots(blast_case_dir)
+    n_t = len(times)
+    n_elem = len(mesh.elem_ids)
+
+    elem_ov_history = np.zeros((n_t, n_elem), dtype=np.float64)
+    elem_imp_history = np.zeros((n_t, n_elem), dtype=np.float64)
+    nearest_dists = np.zeros(n_elem, dtype=np.float64)
+
+    for ti in range(n_t):
+        vtk_pts, vtk_ov = ov_snaps[ti]
+        k = min(k_neighbors, len(vtk_pts))
+        tree = cKDTree(vtk_pts)
+        dists, idxs = tree.query(mesh.elem_centroids, k=k)
+        if k == 1:
+            dists = dists[:, None]
+            idxs = idxs[:, None]
+
+        if ti == n_t - 1:
+            nearest_dists = dists[:, 0]
+
+        weights = 1.0 / np.maximum(dists, 1e-4) ** 2
+        mapped = np.sum(weights * vtk_ov[idxs], axis=1) / np.sum(weights, axis=1)
+        # 若結構單元遠離 BlastFOAM 牆面超過搜尋半徑，超壓設為 0 避免外插失真
+        mapped = np.where(dists[:, 0] <= max_search_dist_m, mapped, 0.0)
+        elem_ov_history[ti] = mapped
+
+        if imp_snaps[ti] is not None:
+            imp_pts, imp_vals = imp_snaps[ti]  # type: ignore[misc]
+            if len(imp_pts) == len(vtk_pts):
+                mapped_imp = np.sum(weights * imp_vals[idxs], axis=1) / np.sum(weights, axis=1)
+                mapped_imp = np.where(dists[:, 0] <= max_search_dist_m, mapped_imp, 0.0)
+            else:
+                itree = cKDTree(imp_pts)
+                idists, iidxs = itree.query(mesh.elem_centroids, k=min(k_neighbors, len(imp_pts)))
+                if idists.ndim == 1:
+                    idists, iidxs = idists[:, None], iidxs[:, None]
+                iw = 1.0 / np.maximum(idists, 1e-4) ** 2
+                mapped_imp = np.sum(iw * imp_vals[iidxs], axis=1) / np.sum(iw, axis=1)
+                mapped_imp = np.where(idists[:, 0] <= max_search_dist_m, mapped_imp, 0.0)
+            elem_imp_history[ti] = mapped_imp
+
+    peak_ov_idx = np.argmax(elem_ov_history, axis=0)
+    peak_ov_pa = elem_ov_history[peak_ov_idx, np.arange(n_elem)]
+    min_ov_pa = elem_ov_history.min(axis=0)
+    peak_t_s = np.array([times[int(i)] for i in peak_ov_idx], dtype=np.float64)
+    final_imp = elem_imp_history.max(axis=0)
+
+    zone_ids = _assign_load_zones(mesh, peak_ov_pa, zone_grid_m=zone_grid_m)
+
+    elem_df = pd.DataFrame(
+        {
+            "elem_id": mesh.elem_ids,
+            "zone_id": zone_ids,
+            "cx": np.round(mesh.elem_centroids[:, 0], 4),
+            "cy": np.round(mesh.elem_centroids[:, 1], 4),
+            "cz": np.round(mesh.elem_centroids[:, 2], 4),
+            "area_m2": np.round(mesh.elem_areas, 4),
+            "peak_overpressure_Pa": np.round(peak_ov_pa, 2),
+            "peak_overpressure_kPa": np.round(peak_ov_pa / 1000.0, 3),
+            "min_overpressure_kPa": np.round(min_ov_pa / 1000.0, 3),
+            "peak_time_s": peak_t_s,
+            "max_impulse_Pa_s": np.round(final_imp, 2),
+            "dist_to_vtk_m": np.round(nearest_dists, 4),
+        }
+    )
+    csv_path = out_dir / "abaqus_surface_overpressure.csv"
+    elem_df.to_csv(csv_path, index=False, encoding="utf-8-sig")
+
+    # 依分區彙整面積加權平均超壓時程，輸出 Abaqus *ELSET + *AMPLITUDE + *DSLOAD
+    zone_to_indices: dict[str, list[int]] = {}
+    for idx, zid in enumerate(zone_ids):
+        zone_to_indices.setdefault(zid, []).append(idx)
+
+    zone_histories: dict[str, list[tuple[float, float]]] = {}
+    active_zones: list[tuple[str, list[int], list[tuple[float, float]]]] = []
+
+    for zid, idxs in sorted(zone_to_indices.items()):
+        areas = np.maximum(mesh.elem_areas[idxs], 1e-6)
+        hist: list[tuple[float, float]] = []
+        max_abs = 0.0
+        for ti, t_val in enumerate(times):
+            p_zone = float(np.average(elem_ov_history[ti, idxs], weights=areas))
+            hist.append((float(t_val), round(p_zone, 2)))
+            max_abs = max(max_abs, abs(p_zone))
+        zone_histories[zid] = hist
+        if max_abs >= min_zone_peak_pa:
+            active_zones.append((zid, idxs, hist))
+
+    inp_lines: list[str] = [
+        "** ============================================================================",
+        "** BlastFOAM Wall Overpressure Time-History Mapped to Abaqus (Unit: Pa, s)",
+        f"** Snapshots: {times} s | Active Load Zones: {len(active_zones)}",
+        "** ============================================================================",
+    ]
+    # 1. 分區 *ELSET 與對應的殼體受爆面 *SURFACE (SNEG = 面對 1F 室內之受壓面，正壓推向 +normal 室外/上方)
+    for zid, idxs, _ in active_zones:
+        eids = [int(mesh.elem_ids[i]) for i in idxs]
+        inp_lines.append(f"*ELSET, ELSET=LOAD_{zid}")
+        for i in range(0, len(eids), 10):
+            inp_lines.append(", ".join(str(e) for e in eids[i : i + 10]))
+        inp_lines.append(f"*SURFACE, TYPE=ELEMENT, NAME=SURF_{zid}")
+        inp_lines.append(f"LOAD_{zid}, SNEG")
+
+    # 2. 分區 *AMPLITUDE（Pa）
+    for zid, _, hist in active_zones:
+        inp_lines.append(f"*AMPLITUDE, NAME=AMP_{zid}, TIME=STEP TIME")
+        pairs = [f"{t:.6f}, {p:.2f}" for t, p in hist]
+        for i in range(0, len(pairs), 4):
+            inp_lines.append(", ".join(pairs[i : i + 4]))
+
+    # 3. 對應 *DSLOAD 卡片（放入 *STEP 內，指向合法之 *SURFACE 名稱 SURF_<zid>）
+    inp_lines.extend(
+        [
+            "** ----------------------------------------------------------------------------",
+            "** 以下 *DSLOAD 卡片可於 Abaqus/Explicit *STEP 內以 *INCLUDE 導入：",
+            "** (使用 *SURFACE=SURF_<zid>，基準壓力值設為 1.0 Pa，實際時程由 *AMPLITUDE 驅動)",
+            "** ----------------------------------------------------------------------------",
+        ]
+    )
+    dsload_lines: list[str] = []
+    for zid, _, _ in active_zones:
+        dsload_lines.append(f"*DSLOAD, AMPLITUDE=AMP_{zid}")
+        dsload_lines.append(f"SURF_{zid}, P, 1.0")
+
+    inp_path = out_dir / "abaqus_blast_amplitudes.inp"
+    inp_path.write_text("\n".join(inp_lines) + "\n", encoding="utf-8")
+
+    dsload_path = out_dir / "abaqus_blast_dsloads.inp"
+    dsload_path.write_text("\n".join(dsload_lines) + "\n", encoding="utf-8")
+
+    probes = read_blastfoam_probes(blast_case_dir)
+    probe_summary: list[dict[str, Any]] = []
+    if probes is not None:
+        for j in range(probes.overpressure_pa.shape[1]):
+            col = probes.overpressure_pa[:, j]
+            mx_i = int(np.argmax(col))
+            if col[mx_i] > 100.0:
+                probe_summary.append(
+                    {
+                        "probe_id": j,
+                        "xyz": list(probes.probe_coords[j]) if j < len(probes.probe_coords) else None,
+                        "peak_overpressure_kPa": round(float(col[mx_i]) / 1000.0, 3),
+                        "arrival_peak_ms": round(float(probes.times_s[mx_i]) * 1000.0, 3),
+                        "min_overpressure_kPa": round(float(col.min()) / 1000.0, 3),
+                    }
+                )
+
+    summary = {
+        "blast_case_dir": str(Path(blast_case_dir).resolve()),
+        "vtk_times_s": times,
+        "n_elements": n_elem,
+        "n_active_load_zones": len(active_zones),
+        "max_mapped_overpressure_kPa": round(float(peak_ov_pa.max()) / 1000.0, 3),
+        "min_mapped_overpressure_kPa": round(float(min_ov_pa.min()) / 1000.0, 3),
+        "max_mapped_impulse_Pa_s": round(float(final_imp.max()), 2),
+        "max_nn_distance_m": round(float(nearest_dists.max()), 4),
+        "active_probes": probe_summary,
+    }
+    summary_json_path = out_dir / "blast_mapping_summary.json"
+    summary_json_path.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return BlastMappingResult(
+        times_s=times,
+        n_elements=n_elem,
+        n_load_zones=len(active_zones),
+        max_mapped_overpressure_pa=float(peak_ov_pa.max()),
+        min_mapped_overpressure_pa=float(min_ov_pa.min()),
+        max_mapped_impulse_pa_s=float(final_imp.max()),
+        max_nn_distance_m=float(nearest_dists.max()),
+        element_df=elem_df,
+        zone_histories_pa=zone_histories,
+        probe_series=probes,
+        csv_path=csv_path,
+        inp_path=inp_path,
+        summary_json_path=summary_json_path,
+    )

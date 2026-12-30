@@ -1,0 +1,138 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  9 / BlastFOAM                         |
+|   \\  /    A nd           | Web:      www.OpenFOAM.org                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    object      snappyHexMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+castellatedMesh on;
+snap            on;
+addLayers       off;
+
+geometry
+{
+    {{ case_name }}
+    {
+        type triSurfaceMesh;
+        file "{{ case_name }}.stl";
+        scale 1.0;
+    }
+};
+
+castellatedMeshControls
+{
+    maxLocalCells 10000000;
+    maxGlobalCells 200000000;
+    minRefinementCells 2;
+    maxLoadUnBalance 0.1;
+    nCellsBetweenLevels 2;
+    resolveFeatureAngle 30;
+    allowFreeStandingZoneFaces false;
+
+    features
+    (
+        {
+            file  "{{ case_name }}.extendedFeatureEdgeMesh";
+            level 0;
+        }
+    );
+
+    refinementSurfaces
+    {
+        {{ case_name }}
+        {
+            level ({{ surface_level_min | default(1) }} {{ surface_level_max | default(1) }});
+            patchInfo
+            {
+                type wall;
+            }
+        }
+    }
+
+    refinementRegions
+    {
+    }
+
+    locationInMesh ({{ loc_x }} {{ loc_y }} {{ loc_z }});
+}
+
+snapControls
+{
+    nSmoothPatch    3;
+    tolerance       1.0;
+    nSolveIter      100;
+    nRelaxIter      10;
+    nFeatureSnapIter 15;
+    explicitFeatureSnap    false;
+    multiRegionFeatureSnap false;
+    implicitFeatureSnap    true;
+}
+
+addLayersControls
+{
+    featureAngle              100;
+    slipFeatureAngle          30;
+    nLayerIter                50;
+    nRelaxedIter              20;
+    nRelaxIter                5;
+    nGrow                     0;
+    nSmoothSurfaceNormals     1;
+    nSmoothNormals            3;
+    nSmoothThickness          10;
+    maxFaceThicknessRatio     0.5;
+    maxThicknessToMedialRatio 0.3;
+    minMedialAxisAngle        90;
+    nMedialAxisIter           10;
+    nBufferCellsNoExtrude     0;
+    additionalReporting       false;
+    layers
+    {
+    }
+    relativeSizes       true;
+    expansionRatio      1.2;
+    finalLayerThickness 0.5;
+    minThickness        1e-3;
+}
+
+meshQualityControls
+{
+    maxNonOrtho 65;
+    maxBoundarySkewness 20;
+    maxInternalSkewness 4;
+    maxConcave 80;
+    minVol 1e-13;
+    minTetQuality 1e-15;
+    minArea          -1;
+    minTwist          0.02;
+    minDeterminant    0.001;
+    minFaceWeight     0.05;
+    minVolRatio       0.01;
+    minTriangleTwist -1;
+    nSmoothScale   4;
+    errorReduction 0.75;
+
+    relaxed
+    {
+        maxNonOrtho   75;
+    }
+}
+
+writeFlags
+(
+    scalarLevels
+    layerSets
+    layerFields
+);
+
+mergeTolerance 1e-6;
+
+// ************************************************************************* //

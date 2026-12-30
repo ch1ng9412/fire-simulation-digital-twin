@@ -1,0 +1,51 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  9 / BlastFOAM                         |
+|   \\  /    A nd           | Web:      www.OpenFOAM.org                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "system";
+    object      setFieldsDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+fields (alpha.{{ spec_name }} alpha.air);
+nBufferLayers {{ n_buffer_layers | default(3) }};
+
+defaultFieldValues
+(
+    volScalarFieldValue alpha.{{ spec_name }} 0
+    volScalarFieldValue alpha.air 1
+);
+
+regions
+(
+    sphereToCell
+    {
+        centre ({{ trig_x }} {{ trig_y }} {{ trig_z }});
+        radius {{ charge_radius_m }};
+
+        backup
+        {
+            centre ({{ trig_x }} {{ trig_y }} {{ trig_z }});
+            radius {{ backup_radius_m | default(0.8) }};
+        }
+
+        refineInternal yes;
+        level {{ refine_level | default(3) }};
+
+        fieldValues
+        (
+            volScalarFieldValue alpha.{{ spec_name }} 1
+            volScalarFieldValue alpha.air 0
+        );
+    }
+);
+
+// ************************************************************************* //

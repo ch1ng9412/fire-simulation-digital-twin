@@ -1,0 +1,60 @@
+/*--------------------------------*- C++ -*----------------------------------*\
+| =========                 |                                                 |
+| \\      /  F ield         | OpenFOAM: The Open Source CFD Toolbox           |
+|  \\    /   O peration     | Version:  9 / BlastFOAM                         |
+|   \\  /    A nd           | Web:      www.OpenFOAM.org                      |
+|    \\/     M anipulation  |                                                 |
+\*---------------------------------------------------------------------------*/
+FoamFile
+{
+    version     2.0;
+    format      ascii;
+    class       dictionary;
+    location    "constant";
+    object      dynamicMeshDict;
+}
+// * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * //
+
+{% set mesh_class = amr_mesh_class | default('adaptiveFvMesh') %}
+dynamicFvMesh   {{ mesh_class }};
+
+{% if mesh_class == 'adaptiveFvMesh' %}
+errorEstimator      {{ error_estimator | default('densityGradient') }};
+refineInterval      {{ refine_interval | default(3) }};
+unrefineInterval    {{ unrefine_interval | default(5) }};
+lowerRefineLevel    {{ lower_refine_level | default('0.1') }};
+unrefineLevel       {{ unrefine_level | default('0.05') }};
+nBufferLayers       {{ n_buffer_layers | default(2) }};
+maxRefinement       {{ max_refinement | default(3) }}; // 1m背景對半切3次 -> 0.125m高解析
+maxCells            {{ max_cells | default(4000000) }};
+dumpLevel           {{ dump_level | default('true') }};
+{% else %}
+dynamicRefineFvMeshCoeffs
+{
+    refineInterval      {{ refine_interval | default(3) }};
+    unrefineInterval    {{ unrefine_interval | default(5) }};
+    field               {{ refine_field | default('p') }};
+    lowerRefineLevel    {{ lower_refine_level | default('1.05e5') }}; // 105 kPa (略高於大氣壓)
+    upperRefineLevel    {{ upper_refine_level | default('1e10') }};
+    unrefineLevel       {{ unrefine_level | default('1.02e5') }};     // 102 kPa (波前離開後還原)
+    nBufferLayers       {{ n_buffer_layers | default(2) }};
+    maxRefinement       {{ max_refinement | default(3) }};
+    maxCells            {{ max_cells | default(4000000) }};
+
+    correctFluxes
+    (
+        (phi none)
+        (rhoPhi_{{ air_phase_name | default('air') }} none)
+        (rhoPhi_{{ exp_phase_name | default('c4') }} none)
+{% if extra_phases is defined %}
+{% for phase in extra_phases %}
+        (rhoPhi_{{ phase }} none)
+{% endfor %}
+{% endif %}
+    );
+
+    dumpLevel           {{ dump_level | default('true') }};
+}
+{% endif %}
+
+// ************************************************************************* //
