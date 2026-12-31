@@ -99,9 +99,21 @@ def read_blastfoam_probes(blast_case_dir: Path | str) -> Optional[ProbeSeries]:
             coords = seg_coords
         if not data_lines:
             continue
-        arr = np.loadtxt(data_lines)
-        if arr.ndim == 1:
-            arr = arr[None, :]
+        parsed_rows: list[list[float]] = []
+        expected_cols: Optional[int] = None
+        for dline in data_lines:
+            parts = dline.split()
+            try:
+                vals = [float(tok) for tok in parts]
+            except ValueError:
+                continue
+            if expected_cols is None:
+                expected_cols = len(vals)
+            if len(vals) == expected_cols:
+                parsed_rows.append(vals)
+        if not parsed_rows:
+            continue
+        arr = np.asarray(parsed_rows, dtype=np.float64)
         segments.append(arr)
 
     if not segments:
@@ -126,6 +138,22 @@ def read_blastfoam_probes(blast_case_dir: Path | str) -> Optional[ProbeSeries]:
     ov = full[:, 1:].astype(np.float64)
     # 濾除 OpenFOAM 找不到網格時寫入之極端哨兵值 (如 -1.79769e+307)
     ov[np.abs(ov) > 1e12] = np.nan
+
+    # 濾除斷點續算重啟瞬間（前後皆有非零超壓）寫入之全零偽影列
+    keep_mask = np.ones(len(full), dtype=bool)
+    row_max_abs = np.nanmax(np.abs(ov), axis=1)
+    for i in range(1, len(full) - 1):
+        if (
+            np.isfinite(row_max_abs[i])
+            and row_max_abs[i] < 1e-6
+            and np.isfinite(row_max_abs[i - 1])
+            and row_max_abs[i - 1] > 100.0
+            and np.isfinite(row_max_abs[i + 1])
+            and row_max_abs[i + 1] > 100.0
+        ):
+            keep_mask[i] = False
+    full = full[keep_mask]
+    ov = ov[keep_mask]
 
     return ProbeSeries(
         times_s=full[:, 0],
@@ -158,12 +186,18 @@ def load_wall_vtk_snapshots(
     if not wo_dir.exists():
         raise FileNotFoundError(f"找不到 BlastFOAM 牆面超壓輸出目錄：{wo_dir}")
 
-    t_dirs = sorted(
-        (d for d in wo_dir.iterdir() if d.is_dir()),
-        key=lambda d: float(d.name),
-    )
+    numeric_dirs: list[tuple[float, Path]] = []
+    for d in wo_dir.iterdir():
+        if not d.is_dir():
+            continue
+        try:
+            numeric_dirs.append((float(d.name), d))
+        except ValueError:
+            continue
+    numeric_dirs.sort(key=lambda item: item[0])
+    t_dirs = [d for _, d in numeric_dirs]
     if not t_dirs:
-        raise RuntimeError(f"{wo_dir} 中沒有任何時間步子目錄。")
+        raise RuntimeError(f"{wo_dir} 中沒有任何數值時間步子目錄。")
 
     times: list[float] = []
     ov_snaps: list[tuple[np.ndarray, np.ndarray]] = []
@@ -246,6 +280,8 @@ def map_blast_pressure_to_abaqus(
     max_search_dist_m: float = 2.0,
     zone_grid_m: float = 4.0,
     min_zone_peak_pa: float = 500.0,
+    step_duration_s: Optional[float] = None,
+    tail_decay_s: float = 0.002,
 ) -> BlastMappingResult:
     """將 BlastFOAM 牆面超壓 VTK 時序映射至 Abaqus 結構單元並匯出 `*AMPLITUDE` / `*DSLOAD`。"""
     out_dir = Path(output_dir)
@@ -279,7 +315,7 @@ def map_blast_pressure_to_abaqus(
 
         if imp_snaps[ti] is not None:
             imp_pts, imp_vals = imp_snaps[ti]  # type: ignore[misc]
-            if len(imp_pts) == len(vtk_pts):
+            if len(imp_pts) == len(vtk_pts) and np.allclose(imp_pts, vtk_pts, atol=1e-6):
                 mapped_imp = np.sum(weights * imp_vals[idxs], axis=1) / np.sum(weights, axis=1)
                 mapped_imp = np.where(dists[:, 0] <= max_search_dist_m, mapped_imp, 0.0)
             else:
@@ -337,6 +373,16 @@ def map_blast_pressure_to_abaqus(
             p_zone = float(np.average(elem_ov_history[ti, idxs], weights=areas))
             hist.append((float(t_val), round(p_zone, 2)))
             max_abs = max(max_abs, abs(p_zone))
+        # 當 Abaqus 分析步時長大於 BlastFOAM 最後快照時間時，補上平滑衰減歸零尾段，
+        # 防止 Abaqus 預設將最後一筆非零超壓水平維持不變而注入虛假靜壓衝量 (C2 修正)。
+        if step_duration_s is not None and hist:
+            t_last, p_last = hist[-1]
+            if step_duration_s > t_last + 1e-6 and abs(p_last) > 1.0:
+                t_zero = min(t_last + max(tail_decay_s, 1e-4), float(step_duration_s))
+                if t_zero > t_last + 1e-6:
+                    hist.append((round(t_zero, 6), 0.0))
+                if float(step_duration_s) > t_zero + 1e-6:
+                    hist.append((round(float(step_duration_s), 6), 0.0))
         zone_histories[zid] = hist
         if max_abs >= min_zone_peak_pa:
             active_zones.append((zid, idxs, hist))
@@ -402,15 +448,28 @@ def map_blast_pressure_to_abaqus(
                     }
                 )
 
+    shell_indices = [i for i in range(n_elem) if mesh.is_shell_element(i)]
+    max_shell_ov_kpa = (
+        round(float(peak_ov_pa[shell_indices].max()) / 1000.0, 3) if shell_indices else 0.0
+    )
+    max_shell_nn_m = (
+        round(float(nearest_dists[shell_indices].max()), 4) if shell_indices else 0.0
+    )
+
     summary = {
         "blast_case_dir": str(Path(blast_case_dir).resolve()),
         "vtk_times_s": times,
+        "step_duration_s": float(step_duration_s) if step_duration_s is not None else float(times[-1]),
+        "tail_decay_s": float(tail_decay_s),
         "n_elements": n_elem,
+        "n_shell_elements": len(shell_indices),
         "n_active_load_zones": len(active_zones),
         "max_mapped_overpressure_kPa": round(float(peak_ov_pa.max()) / 1000.0, 3),
+        "max_shell_overpressure_kPa": max_shell_ov_kpa,
         "min_mapped_overpressure_kPa": round(float(min_ov_pa.min()) / 1000.0, 3),
         "max_mapped_impulse_Pa_s": round(float(final_imp.max()), 2),
         "max_nn_distance_m": round(float(nearest_dists.max()), 4),
+        "max_shell_nn_distance_m": max_shell_nn_m,
         "active_probes": probe_summary,
     }
     summary_json_path = out_dir / "blast_mapping_summary.json"

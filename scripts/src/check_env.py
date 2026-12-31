@@ -15,7 +15,6 @@ import importlib
 import os
 import platform
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 from typing import Optional
@@ -30,12 +29,10 @@ REQUIRED_PYTHON_PACKAGES: tuple[tuple[str, str], ...] = (
     ("matplotlib", "matplotlib"),
     ("pyvista", "pyvista"),
     ("trimesh", "trimesh"),
-    ("meshio", "meshio"),
     ("fdsreader", "fdsreader"),
     ("jinja2", "jinja2"),
     ("yaml", "pyyaml"),
     ("molmass", "molmass"),
-    ("stl", "numpy-stl"),
     ("pytest", "pytest"),
 )
 

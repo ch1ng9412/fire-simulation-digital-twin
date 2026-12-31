@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -97,10 +98,10 @@ def _build_cdp_material_block() -> str:
             "** dilation_angle, eccentricity, fb0/fc0, K, viscosity",
             "30.0, 0.1, 1.16, 0.6667, 0.0",
             "*CONCRETE COMPRESSION HARDENING",
-            "** yield_stress(Pa), inelastic_strain, Temp(C) — 28 MPa 混凝土依 Eurocode 2 高溫折減",
+            "** yield_stress(Pa), inelastic_strain, [strain_rate], Temp(C) — 28 MPa 混凝土依 Eurocode 2 高溫折減",
             *comp_hard_lines,
             "*CONCRETE TENSION STIFFENING",
-            "** yield_stress(Pa), cracking_strain, Temp(C)",
+            "** yield_stress(Pa), cracking_strain, [strain_rate], Temp(C)",
             *tens_stiff_lines,
             "*CONCRETE COMPRESSION DAMAGE",
             "** d_c, inelastic_strain, Temp(C) — 與受壓硬化溫度節點對齊，保證 eps_pl >= 0",
@@ -151,31 +152,40 @@ def _build_glass_material_block() -> str:
 
 
 def _build_steel_material_block() -> str:
-    """產出依 Eurocode 3 (EN 1993-1-2) 高溫降伏與勁度折減之結構鋼本構 (S355)。"""
+    """產出依 Eurocode 3 (EN 1993-1-2) 完整高溫折減表之結構鋼本構 (S355)。"""
+    ec3_rows = [
+        # (Temp_C, k_E, k_y)
+        (20.0, 1.000, 1.000),
+        (100.0, 1.000, 1.000),
+        (200.0, 0.900, 1.000),
+        (300.0, 0.800, 1.000),
+        (400.0, 0.700, 1.000),
+        (500.0, 0.600, 0.780),
+        (600.0, 0.310, 0.470),
+        (700.0, 0.130, 0.230),
+        (800.0, 0.090, 0.110),
+        (900.0, 0.0675, 0.060),
+    ]
+    e0 = 2.10e11
+    fy0 = 3.55e8
+    fu_ratio = 4.20 / 3.55
+    elastic_lines = [f"{e0 * ke:.2e}, 0.30, {tc:.1f}" for tc, ke, _ in ec3_rows]
+    plastic_lines: list[str] = []
+    for tc, _, ky in ec3_rows:
+        fy = fy0 * ky
+        plastic_lines.append(f"{fy:.2e}, 0.0000, {tc:.1f}")
+        plastic_lines.append(f"{fy * fu_ratio:.2e}, 0.1500, {tc:.1f}")
     return "\n".join(
         [
             "*MATERIAL, NAME=STEEL_S355_THERMAL",
             "*DENSITY",
             "7850.0,",
             "*ELASTIC",
-            "** E(Pa), nu, Temp(C) — Eurocode 3 高溫彈性模數折減 k_E",
-            "2.10e+11, 0.30, 20.0",
-            "1.68e+11, 0.30, 300.0",
-            "1.26e+11, 0.30, 500.0",
-            "2.73e+10, 0.30, 700.0",
-            "1.42e+10, 0.30, 900.0",
+            "** E(Pa), nu, Temp(C) — Eurocode 3 完整高溫彈性模數折減 k_E",
+            *elastic_lines,
             "*PLASTIC",
-            "** yield_stress(Pa), plastic_strain, Temp(C) — Eurocode 3 高溫降伏強度折減 k_y",
-            "3.55e+08, 0.0000, 20.0",
-            "4.20e+08, 0.1500, 20.0",
-            "3.55e+08, 0.0000, 300.0",
-            "4.20e+08, 0.1500, 300.0",
-            "2.77e+08, 0.0000, 500.0",
-            "3.20e+08, 0.1500, 500.0",
-            "8.17e+07, 0.0000, 700.0",
-            "9.50e+07, 0.1500, 700.0",
-            "2.13e+07, 0.0000, 900.0",
-            "2.50e+07, 0.1500, 900.0",
+            "** yield_stress(Pa), plastic_strain, Temp(C) — Eurocode 3 完整高溫降伏強度折減 k_y",
+            *plastic_lines,
         ]
     )
 
@@ -221,11 +231,11 @@ def _write_abaqus_master_job_inp(
                     section_lines.append("0.30, 0.30, 0.015, 0.015, 0.015, 0.015")
                     section_lines.append("1.0, 0.0, 0.0")
                 else:
-                    # 水平主梁（沿 X/Y 軸）：箱型 0.25m × 0.40m × 15mm，n1=(0,0,-1) 同時垂直 X 與 Y 梁軸
+                    # 水平主梁（沿 X/Y 軸）：箱型高 0.40m (沿 n1 垂直 -Z) × 寬 0.25m (水平)，強軸抗彎
                     section_lines.append(
                         f"*BEAM SECTION, ELSET={elset_name}, MATERIAL=STEEL_S355_THERMAL, SECTION=BOX"
                     )
-                    section_lines.append("0.25, 0.40, 0.015, 0.015, 0.015, 0.015")
+                    section_lines.append("0.40, 0.25, 0.015, 0.015, 0.015, 0.015")
                     section_lines.append("0.0, 0.0, -1.0")
             elif "GLASS" in upper or "WINDOW" in upper:
                 section_lines.append(
@@ -286,6 +296,9 @@ Mingyang Factory Coupled Fire-Blast Substructure Analysis (FDS t={t_explosion_s:
 U, V, A
 *ELEMENT OUTPUT
 S, LE, PEEQ, DAMAGET, DAMAGEC, SDEG, STATUS, TEMP
+*OUTPUT, HISTORY, TIME INTERVAL=0.001
+*ENERGY OUTPUT
+ALLIE, ALLKE, ALLAE, ALLSE, ALLPD, ALLWK, ETOTAL
 *END STEP
 """
     master_path = output_dir / "abaqus_coupled_job.inp"
@@ -322,8 +335,12 @@ def run_stage3_mapping(
     # 1. 載入既有 Abaqus .inp 或建立明揚 1F 東北爆炸區代表性結構網格
     if abaqus_inp_path:
         mesh: StructuralMesh = load_abaqus_inp_mesh(abaqus_inp_path)
-        mesh_inp_path = Path(abaqus_inp_path).resolve()
-        print(f"[1/4] 已載入外部 Abaqus 結構網格：{mesh_inp_path} ({len(mesh.node_ids)} 節點, {len(mesh.elem_ids)} 單元)")
+        src_mesh_path = Path(abaqus_inp_path).resolve()
+        dst_mesh_path = out_dir / src_mesh_path.name
+        if src_mesh_path != dst_mesh_path:
+            shutil.copy2(src_mesh_path, dst_mesh_path)
+        mesh_inp_path = dst_mesh_path
+        print(f"[1/4] 已載入外部 Abaqus 結構網格：{src_mesh_path} → {mesh_inp_path} ({len(mesh.node_ids)} 節點, {len(mesh.elem_ids)} 單元)")
     else:
         mesh = build_mingyang_representative_mesh(elem_size=elem_size_m)
         mesh_inp_path = export_structural_mesh_inp(mesh, out_dir / "abaqus_structural_mesh.inp")
@@ -339,7 +356,11 @@ def run_stage3_mapping(
 
     # 3. BlastFOAM 牆面超壓 VTK → Abaqus 結構面載重映射
     blast_res = map_blast_pressure_to_abaqus(
-        blast_dir, mesh, out_dir, zone_grid_m=zone_grid_m
+        blast_dir,
+        mesh,
+        out_dir,
+        zone_grid_m=zone_grid_m,
+        step_duration_s=step_duration_s,
     )
     print(
         f"[3/4] BlastFOAM 超壓映射完成 ({len(blast_res.times_s)} 個 VTK 快照, {blast_res.n_load_zones} 個載重分區)："

@@ -23,18 +23,16 @@ boundaryField
     //- Set patchGroups for constraint patches
     #includeEtc "caseDicts/setConstraintTypes"
 
-{% if has_inert %}
     ground
     {
         type            slip;
     }
-{% endif %}
-{% if has_open %}
+
     atmosphere
     {
         type            zeroGradient;
     }
-{% endif %}
+
     {{ case_name }}
     {
         type            slip;

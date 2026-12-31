@@ -82,8 +82,11 @@ def check_abaqus_ready(preferred: str = "abaqus") -> tuple[bool, str]:
 
 
 def _is_ascii_path(path: Path) -> bool:
+    s = str(path)
+    if " " in s:
+        return False
     try:
-        str(path).encode("ascii")
+        s.encode("ascii")
         return True
     except UnicodeEncodeError:
         return False
@@ -310,11 +313,20 @@ def main() -> None:
         exe = find_abaqus_executable(args.abaqus_cmd) or args.abaqus_cmd
         env, _ = _build_ascii_safe_env(res.work_dir)
         metrics_json = res.work_dir / "odb_component_metrics.json"
-        subprocess.run(
-            [exe, "python", str(METRICS_SCRIPT_PATH.resolve()), str(res.odb_path.resolve()), str(metrics_json.resolve())],
+        m_proc = subprocess.run(
+            [
+                exe,
+                "python",
+                str(METRICS_SCRIPT_PATH.resolve()),
+                str(res.odb_path.resolve()),
+                str(metrics_json.resolve()),
+                args.step,
+            ],
             env=env,
             check=False,
         )
+        if m_proc.returncode != 0:
+            print(f"[WARN] ODB 構件指標萃取失敗 (returncode={m_proc.returncode})：{metrics_json}")
 
 
 if __name__ == "__main__":

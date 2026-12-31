@@ -60,9 +60,10 @@ class StructuralMesh:
         """回傳第 elem_idx 個單元是否為可承受面壓 (*DSLOAD SNEG) 的 2D 殼單元。"""
         eid = int(self.elem_ids[elem_idx])
         etype = self.elem_types.get(eid, "").upper()
-        if etype.startswith(("B", "T")):  # Beam / Truss 1D 單元
+        if etype.startswith(("B", "T", "C3D", "DC3D")):  # 1D 梁柱/桁架 或 3D 實體單元
             return False
-        return len(self.elem_connectivity[elem_idx]) >= 3
+        n_nodes = len(self.elem_connectivity[elem_idx])
+        return n_nodes in (3, 4)
 
 
 def _compute_elem_geom(
@@ -97,6 +98,7 @@ def load_abaqus_inp_mesh(inp_path: Path | str) -> StructuralMesh:
     elements: list[tuple[int, list[int], Optional[str], str]] = []
     elsets: Dict[str, list[int]] = {}
     nsets: Dict[str, list[int]] = {}
+    pin_mpcs: list[tuple[int, int]] = []
 
     section: Optional[str] = None
     active_set_name: Optional[str] = None
@@ -137,6 +139,8 @@ def load_abaqus_inp_mesh(inp_path: Path | str) -> StructuralMesh:
                 section = "NSET"
                 active_set_name = params.get("NSET", "DEFAULT_NSET")
                 nsets.setdefault(active_set_name, [])
+            elif kw == "*MPC":
+                section = "MPC"
             else:
                 section = None
             continue
@@ -175,6 +179,9 @@ def load_abaqus_inp_mesh(inp_path: Path | str) -> StructuralMesh:
                         nsets[active_set_name].append(int(t))
                     elif t in nsets:
                         nsets[active_set_name].extend(nsets[t])
+        elif section == "MPC" and len(tokens) >= 3:
+            if tokens[0].upper() == "PIN" and tokens[1].lstrip("-").isdigit() and tokens[2].lstrip("-").isdigit():
+                pin_mpcs.append((int(tokens[1]), int(tokens[2])))
 
     if not nodes or not elements:
         raise ValueError(f"Abaqus .inp 缺少有效 *NODE ({len(nodes)}) 或 *ELEMENT ({len(elements)})：{path}")
@@ -207,6 +214,7 @@ def load_abaqus_inp_mesh(inp_path: Path | str) -> StructuralMesh:
         elsets=elsets,
         nsets=nsets,
         elem_types=elem_types,
+        pin_mpcs=pin_mpcs,
         source=str(path),
     )
 

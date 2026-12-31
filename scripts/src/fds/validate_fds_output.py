@@ -24,6 +24,7 @@ import pandas as pd
 
 REQUIRED_PLOT3D_KEYWORDS = (
     "TEMPERATURE",
+    "OXYGEN",
     "VOLUME FRACTION",
     "PRESSURE",
     "HRRPUV",

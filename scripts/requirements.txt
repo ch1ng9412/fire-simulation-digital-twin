@@ -41,8 +41,6 @@ matplotlib==3.11.2
     #   vtk
 mdurl==0.1.2
     # via markdown-it-py
-meshio==5.3.5
-    # via fire-simulation-digital-twin
 molmass==2026.1.8 ; python_full_version < '3.12'
     # via fire-simulation-digital-twin
 molmass==2026.6.9 ; python_full_version >= '3.12'
@@ -53,8 +51,6 @@ numpy==2.4.6 ; python_full_version < '3.12'
     #   fdsreader
     #   fire-simulation-digital-twin
     #   matplotlib
-    #   meshio
-    #   numpy-stl
     #   pandas
     #   pyvista
     #   pyvista-validation
@@ -66,15 +62,11 @@ numpy==2.5.1 ; python_full_version >= '3.12'
     #   fdsreader
     #   fire-simulation-digital-twin
     #   matplotlib
-    #   meshio
-    #   numpy-stl
     #   pandas
     #   pyvista
     #   pyvista-validation
     #   scipy
     #   trimesh
-numpy-stl==4.0.0
-    # via fire-simulation-digital-twin
 packaging==26.4
     # via
     #   matplotlib
@@ -109,8 +101,6 @@ python-dateutil==2.9.0.post0
     # via
     #   matplotlib
     #   pandas
-python-utils==4.0.0
-    # via numpy-stl
 pyvista==0.49.3
     # via fire-simulation-digital-twin
 pyvista-validation==0.2.2
@@ -118,13 +108,10 @@ pyvista-validation==0.2.2
 pyyaml==6.0.5
     # via fire-simulation-digital-twin
 requests==2.34.2
-    # via
-    #   fire-simulation-digital-twin
-    #   pooch
+    # via pooch
 rich==15.0.0
     # via
     #   cyclopts
-    #   meshio
     #   rich-rst
 rich-rst==2.2.0
     # via cyclopts
@@ -141,8 +128,6 @@ trimesh==5.2.6
 typing-extensions==4.16.0
     # via
     #   fdsreader
-    #   numpy-stl
-    #   python-utils
     #   pyvista
     #   pyvista-validation
 tzdata==2026.3 ; sys_platform == 'emscripten' or sys_platform == 'win32'

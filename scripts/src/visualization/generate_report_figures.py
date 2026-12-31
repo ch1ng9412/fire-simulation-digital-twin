@@ -922,10 +922,11 @@ def generate_fig08_closed_loop_comparison(
     pres_base_max = float(m_d1["pres_fire"].max())
     pres_post_max = float(m_d2["pres_fire"].max())
 
-    # 計算 t=70..180s 最大點對點溫升
-    n_min = min(len(d1), len(d2))
-    diff_ne4 = (d2["temp_1F_NE4"].iloc[:n_min].values - d1["temp_1F_NE4"].iloc[:n_min].values)
-    max_temp_surge = float(np.max(diff_ne4[d1["Time"].iloc[:n_min].values >= t_exp]))
+    # 依時間軸線性內插計算 t=70..180s 最大同時點溫差（避免時間步微差導致列索引錯位）
+    t_eval = d1["Time"].values
+    t_ne4_post_interp = np.interp(t_eval, d2["Time"].values, d2["temp_1F_NE4"].values)
+    diff_ne4 = t_ne4_post_interp - d1["temp_1F_NE4"].values
+    max_temp_surge = float(np.max(diff_ne4[t_eval >= t_exp]))
 
     table_rows = [
         ("全廠峰值熱釋放率 HRR (MW)", base_peak_mw, post_peak_mw, f"+{post_peak_mw - base_peak_mw:.1f} MW (+{hrr_gain_pct:.1f}%)"),
@@ -1055,8 +1056,8 @@ def generate_table01_and_markdown(
     df_t3: pd.DataFrame,
 ) -> None:
     t1_rows = [
-        ("Stage 1 火災動力", "FDS 6.11.1", "12 個網格 (1.0 m / 局部加密)", "4 MPI × 1 OpenMP", "0 ~ 180 s", "C40-P (C16H32O4) 反應", "3D 溫度/O₂/燃料 PLOT3D", "~22 分鐘"),
-        ("Stage 2 爆炸超壓", "BlastFOAM v6.2.0 (Docker)", "0.6 m 背景 + 3 階 AMR (最高 94 萬格)", "6 MPI 核心平行", "0 ~ 25 ms", "JWL 炸藥 + 理想氣體 + Kurganov", "50 幀 0.5 ms 壁面 VTK", "~3.4 小時 (含續算)"),
+        ("Stage 1 火災動力", "FDS 6.11.1", "12 個網格 (1.0 m 均勻網格)", "4 MPI × 1 OpenMP", "0 ~ 180 s", "C40-P (C16H32O4) 反應", "3D 溫度/O₂/燃料 PLOT3D", "~22 分鐘"),
+        ("Stage 2 爆炸超壓", "BlastFOAM v6.2.0 (Docker)", "0.6 m 背景 + 3 階 AMR (最高 96.7 萬格)", "6 MPI 核心平行", "0 ~ 25 ms", "JWL 炸藥 + 理想氣體 + Kurganov", "50 幀 0.5 ms 壁面 VTK", "~3.4 小時 (含續算)"),
         ("Stage 3 空間映射", "Python 3.11 (scipy/pyvista)", "cKDTree (次分米對位 6.5–13.1 cm)", "單核心", "t = 70.03 s / 0–25 ms", "Eurocode 2/3 折減 + 35 載重分區", "多材質 Abaqus .inp", "~30 秒"),
         ("Stage 3→4 結構破壞", "Abaqus/Explicit 2026 LE", "442 節點 / 487 單元 (S4R + B31)", "1 核心 (LE 上限)", "0 ~ 40 ms", "RC CDP + 6 mm 脆裂玻璃 + S355 鋼", "ODB → STL + damage_summary", "~1 秒"),
         ("Stage 4 閉環回饋", "FDS 6.11.1 (timed_breach)", "12 個網格 + 10 處動態 &HOLE (~20 m²)", "4 MPI × 1 OpenMP", "0 ~ 180 s (70.05 s 觸發)", "動態開啟破窗開口改變通風邊界", "HRR / DEVC / Smokeview", "~31 分鐘"),

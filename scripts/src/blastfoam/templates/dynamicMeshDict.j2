@@ -25,7 +25,7 @@ unrefineInterval    {{ unrefine_interval | default(5) }};
 lowerRefineLevel    {{ lower_refine_level | default('0.1') }};
 unrefineLevel       {{ unrefine_level | default('0.05') }};
 nBufferLayers       {{ n_buffer_layers | default(2) }};
-maxRefinement       {{ max_refinement | default(3) }}; // 1m背景對半切3次 -> 0.125m高解析
+maxRefinement       {{ max_refinement | default(3) }}; // 背景網格對半切 3 次（0.6 m -> 0.075 m）
 maxCells            {{ max_cells | default(1500000) }};
 dumpLevel           {{ dump_level | default('true') }};
 {% else %}

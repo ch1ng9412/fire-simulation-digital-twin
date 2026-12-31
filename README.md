@@ -34,7 +34,7 @@ flowchart LR
 | 耦合階段 | 核心實測成果（全流程真實求解器驗證） |
 |---|---|
 | **Stage 1（FDS 基準火場 ＋ 爆炸偵測）** | 自動於 **`t = 70.03 s`** 偵測 1F 東北角 C40-P 可燃氣雲達觸發條件（雲團 `23.0 m³`、燃料 `1.87 kg`、`T = 339 °C`），換算等效 **`W_TNT = 1.00 kg`**（`α = 0.1`）。 |
-| **Stage 2（BlastFOAM 25 ms 爆波）** | 50 幀 `0.5 ms` 壁面超壓快照：`R = 6 m` 實測 `19.32 kPa` 與 Kingery-Bulmash 理論僅差 **`-9.0%`**（抵達時間誤差 **`+3.5%`**），並捕捉東牆 **`2.2×`** 反射放大效應（`12.42 kPa`）。 |
+| **Stage 2（BlastFOAM 25 ms 爆波）** | 50 幀 `0.5 ms` 壁面超壓快照：`R = 6 m` 實測 `19.32 kPa` 與 Kingery-Bulmash 理論僅差 **`-9.0%`**（抵達時間誤差 **`+3.5%`**），並捕捉東牆 **`2.23×`** 反射放大效應（`12.42 kPa`）。 |
 | **Stage 3（空間對位與雙場映射）** | FDS 溫度場（`76.2 ~ 925.8 °C`）與 BlastFOAM 峰值超壓（2F 樓板 `138.6 kPa`、北牆 `64.0 kPa`、玻璃窗 `63.5 kPa`、東牆 `19.4 kPa`）以 **`6.5–13.1 cm`** 次分米精度對位至多材質子結構。 |
 | **Stage 3→4（Abaqus/Explicit 2026）** | 442 節點 / 487 單元多材質模型（Eurocode 2/3 高溫折減 ＋ `*MPC PIN` 鋁窗鉸接），`0–40 ms` 0 Error 完成求解：6 mm 退火玻璃窗真實碎裂 **`22 / 34 單元（64.7%）`**（`max U = 94.1 mm`、`max Mises = 27.1 MPa`），RC 牆板與鋼構框架維持承載。 |
 | **Stage 4（FDS 180 s 破窗閉環對比）** | `t = 70.05 s` 開啟 10 處破窗 `&HOLE`（約 `20 m²`）後，外界補氧引發劇烈增燃：峰值 HRR 由 `230.6 MW → 298.3 MW`（**`+29.4% / +67.7 MW`**）、70–180 s 總釋熱量 **`+34.9% (+6.3 GJ)`**、1F 火區同時點最大升溫 **`+645.6 °C`**。 |
@@ -72,6 +72,7 @@ cd fire-simulation-digital-twin/scripts
   # Windows PowerShell: .\.venv\Scripts\Activate.ps1
   # Linux / macOS:      source .venv/bin/activate
   pip install -r requirements.txt
+  pip install -e . --no-deps
   ```
 
 ### 3. 一鍵建置 BlastFOAM v6.2.0 Docker 映像檔
@@ -135,21 +136,21 @@ uv run pytest test -v
 ```bash
 uv run python main.py \
   --project-name minyung_blast \
-  --case-name minyung_c40p_cloud \
+  --fds-case minyung_c40p_cloud \
   --trigger-json ../data/trigger.json \
   --yield-factor 0.1 \
-  --crop-domain \
   --crop-half-xy 14 \
   --crop-half-z 6 \
   --cell-size 0.6 \
   --end-time 0.025 \
   --wall-write-interval 0.0005 \
   --max-cells 1500000 \
+  --max-co 0.3 \
   --cores 6 \
   --run-docker
 ```
 
-> **快速試跑提示**：若只想先驗證管線正確性，可將 `--end-time 0.010`（約 30–40 分鐘）或加上 `--dry-run-docker` 僅產出案例檔不啟動容器。模板預設 `maxCo = 0.3` 以確保 AMR 網格於牆角反射處穩定收斂。
+> **快速試跑與斷點續算提示**：若只想先驗證管線正確性，可將 `--end-time 0.010`（約 30–40 分鐘）或加上 `--dry-run-docker` 僅產出案例檔不啟動容器。預設已啟用局部裁切並將 `maxCo = 0.3`；若需凍結動態 AMR 進行穩定化續算，可附加 `--freeze-amr --no-clean`。
 
 ---
 

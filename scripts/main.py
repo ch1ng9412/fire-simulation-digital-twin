@@ -23,7 +23,7 @@ from src.config.setting import (
 )
 
 PROJECT_NAME = "minyung_blast"
-CASE_NAME = "minyung_360s"
+CASE_NAME = "minyung_c40p_cloud"
 
 
 @dataclass
@@ -213,6 +213,9 @@ def build_steps(
     blast_end_time: float = 0.05,
     wall_write_interval: float = 0.0005,
     max_cells: int = 1500000,
+    max_co: float = 0.3,
+    freeze_amr: bool = False,
+    clean_first: bool = True,
     run_docker: bool = False,
     dry_run_docker: bool = False,
     docker_image: str = blastfoam.DEFAULT_IMAGE,
@@ -285,6 +288,8 @@ def build_steps(
                     spec_name_list=ctx["parse_fds"].SPEC_ID,
                     case_name=project_name,
                     reactants_rho0=ctx["tnt_params"].reactants_rho0,
+                    p_ambient=ctx["tnt_params"].p_ambient,
+                    T_ambient=ctx["tnt_params"].T_ambient,
                 ),
             ],
             critical=True,
@@ -300,6 +305,11 @@ def build_steps(
                 lambda ctx: blastfoam.gen_dynamicMeshDict(
                     spec_name_list=ctx["parse_fds"].SPEC_ID,
                     max_cells=max_cells,
+                    **(
+                        {"refine_interval": 1000000, "unrefine_interval": 1000000}
+                        if freeze_amr
+                        else {}
+                    ),
                 ),
                 lambda ctx: blastfoam.gen_phaseProperties(
                     spec_name_list=ctx["parse_fds"].SPEC_ID,
@@ -341,6 +351,7 @@ def build_steps(
                     wall_write_interval=wall_write_interval,
                     p_ref=ctx["tnt_params"].p_ambient,
                     probe_locations=ctx["domain"].probe_locations,
+                    max_co=max_co,
                 ),
                 lambda ctx: blastfoam.gen_decomposeParDict(
                     core_num=core_num,
@@ -365,7 +376,7 @@ def build_steps(
                 action=lambda ctx: blastfoam.run_blastfoam_case(
                     blastPath["case_root_dir"],
                     image=docker_image,
-                    clean_first=True,
+                    clean_first=clean_first,
                     dry_run=dry_run_docker and not run_docker,
                 ),
                 critical=True,
@@ -378,12 +389,13 @@ def build_steps(
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="FDS → BlastFOAM 多物理耦合建案與執行管線")
     parser.add_argument("--project-name", default=PROJECT_NAME, help="BlastFOAM 案例名稱")
-    parser.add_argument("--fds-case", default=CASE_NAME, help="FDS 案例資料夾名稱（位於 fds/ 下）")
+    parser.add_argument("--fds-case", "--case-name", dest="fds_case", default=CASE_NAME, help="FDS 案例資料夾名稱（位於 fds/ 下）")
     parser.add_argument("--trigger-json", default=None, help="指定既有的 trigger.json（省略時自動偵測）")
     parser.add_argument("--yield-factor", type=float, default=blastfoam.DEFAULT_YIELD_FACTOR, help="TNT 轉換效率因子 alpha_e")
     parser.add_argument("--fallback-fuel-kg", type=float, default=50.0, help="無 FDS 觸發輸出時的測試燃料質量 (kg)")
     parser.add_argument("--strict-trigger", action="store_true", help="嚴格要求必須來自真實 FDS trigger，不允許備援火源")
     parser.add_argument("--no-devc-screen", action="store_true", help="略過 DEVC 快篩，直接全量掃描 PLOT3D 時間步")
+    parser.add_argument("--crop-domain", action="store_true", help="啟用局部子域裁切（預設即為啟用）")
     parser.add_argument("--no-crop", action="store_true", help="關閉局部子域裁切（使用全廠 12 Mesh）")
     parser.add_argument("--crop-half-xy", type=float, default=20.0, help="裁切子域水平半徑 (m)")
     parser.add_argument("--crop-half-z", type=float, default=10.0, help="裁切子域垂直向上高度 (m)")
@@ -391,6 +403,9 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--end-time", type=float, default=0.05, help="BlastFOAM 模擬結束時間 (s)")
     parser.add_argument("--wall-write-interval", type=float, default=0.0005, help="牆面超壓 VTK 取樣間隔 (s)")
     parser.add_argument("--max-cells", type=int, default=1500000, help="AMR 動態網格總數上限（避免記憶體 OOM）")
+    parser.add_argument("--max-co", type=float, default=0.3, help="BlastFOAM Courant 數上限（預設 0.3 以維持牆角反射穩定）")
+    parser.add_argument("--freeze-amr", action="store_true", help="凍結動態 AMR（設 refineInterval=1000000），供穩定化續算使用")
+    parser.add_argument("--no-clean", action="store_true", help="執行 Docker 時不先執行 Allclean（保留既有斷點）")
     parser.add_argument("--cores", type=int, default=CORE_NUM, help="平行運算核心數 (decomposeParDict)")
     parser.add_argument("--run-docker", action="store_true", help="建案後直接啟動 Docker 執行 BlastFOAM")
     parser.add_argument("--dry-run-docker", action="store_true", help="建案後僅印出 Docker 執行指令")
@@ -416,6 +431,9 @@ def main(argv: Optional[list[str]] = None) -> dict[str, Any]:
         blast_end_time=args.end_time,
         wall_write_interval=args.wall_write_interval,
         max_cells=args.max_cells,
+        max_co=args.max_co,
+        freeze_amr=args.freeze_amr,
+        clean_first=not args.no_clean,
         run_docker=args.run_docker,
         dry_run_docker=args.dry_run_docker,
         docker_image=args.docker_image,

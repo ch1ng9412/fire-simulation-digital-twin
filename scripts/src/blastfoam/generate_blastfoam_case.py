@@ -93,12 +93,27 @@ def gen_T(case_name: str, T_ambient: float = 300.0):
 
 
 # 0/rho
+def compute_ideal_gas_air_density(
+    p_ambient: float = 101325.0,
+    T_ambient: float = 300.0,
+    r_specific_air: float = 287.058,
+) -> float:
+    """依理想氣體狀態方程式計算空氣密度 rho = p / (R * T)，避免 BlastFOAM 反算時覆寫火場溫度。"""
+    if p_ambient <= 0 or T_ambient <= 0:
+        raise ValueError(f"無效的環境溫壓：p_ambient={p_ambient}, T_ambient={T_ambient}")
+    return round(float(p_ambient) / (r_specific_air * float(T_ambient)), 6)
+
+
 def gen_rho(
     spec_name_list: List[str],
     case_name: str,
     reactants_rho0: float = 1630.0,
+    *,
+    p_ambient: float = 101325.0,
+    T_ambient: float = 300.0,
 ):
-    write_template("rho_air", {"case_name": case_name})
+    rho_air = compute_ideal_gas_air_density(p_ambient=p_ambient, T_ambient=T_ambient)
+    write_template("rho_air", {"case_name": case_name, "rho_air": rho_air})
     for spec_name in spec_name_list:
         parameter = {
             "spec_name": spec_name,
@@ -131,11 +146,14 @@ def gen_stl(obst_list: List[Tuple[float, ...]], min_thickness: float = 0.01):
 
     try:
         Path(blastPath["case.stl"]).parent.mkdir(parents=True, exist_ok=True)
-        with open(blastPath["case.stl"], "w", encoding="utf-8") as f_out:
+        with open(blastPath["case.stl"], "w", encoding="utf-8", newline="\n") as f_out:
             f_out.write("solid FDS_Model\n")
 
             for b in obst_list:
                 x1, x2, y1, y2, z1, z2 = b
+                x1, x2 = (x1, x2) if x1 <= x2 else (x2, x1)
+                y1, y2 = (y1, y2) if y1 <= y2 else (y2, y1)
+                z1, z2 = (z1, z2) if z1 <= z2 else (z2, z1)
 
                 # 校正厚度：確保 STL 可以合法產生 3D 模型
                 if abs(x2 - x1) < min_thickness:
@@ -372,7 +390,7 @@ def gen_controlDict(
     wall_write_interval: float = 0.0005,
     p_ref: float = 101325.0,
     probe_locations: Optional[List[Tuple[float, float, float]]] = None,
-    max_co: float = 0.5,
+    max_co: float = 0.3,
 ):
     parameter: dict[str, Any] = {
         "case_name": case_name,

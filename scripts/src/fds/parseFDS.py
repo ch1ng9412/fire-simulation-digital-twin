@@ -97,7 +97,8 @@ def parseFDS(
                 xb_match = _XB_PATTERN.search(body)
                 if not xb_match:
                     continue
-                xb_box = tuple(float(v) for v in xb_match.groups())
+                x1, x2, y1, y2, z1, z2 = (float(v) for v in xb_match.groups())
+                xb_box = (min(x1, x2), max(x1, x2), min(y1, y2), max(y1, y2), min(z1, z2), max(z1, z2))
                 surf_match = _SURF_ID_PATTERN.search(body)
                 is_fire_source = (
                     surf_match is not None

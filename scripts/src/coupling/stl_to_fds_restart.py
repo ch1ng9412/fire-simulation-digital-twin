@@ -111,13 +111,22 @@ def simulate_damage_from_stage3(
                     float(arr[:, 2].max()),
                 ]
             )
-            # 模擬少量掉落至地面的坍塌碎塊殘骸（置於地面 z_floor + debris_drop_z_m）
-            if len(pts) >= 4:
-                drop_pts = [np.array([p[0], p[1], debris_drop_z_m]) for p in pts]
-                debris_tris.append((drop_pts[0], drop_pts[1], drop_pts[2]))
-                debris_tris.append((drop_pts[0], drop_pts[2], drop_pts[3]))
+            # 模擬掉落至地面的坍塌碎塊殘骸（對垂直牆單元展開合理水平投影面積，避免零面積退化三角形）
+            if len(pts) >= 3:
+                cx = float(arr[:, 0].mean())
+                cy = float(arr[:, 1].mean())
+                dx = max(float(arr[:, 0].max() - arr[:, 0].min()), 0.5)
+                dy = max(float(arr[:, 1].max() - arr[:, 1].min()), 0.5)
+                p0 = np.array([cx - dx / 2.0, cy - dy / 2.0, debris_drop_z_m])
+                p1 = np.array([cx + dx / 2.0, cy - dy / 2.0, debris_drop_z_m])
+                p2 = np.array([cx + dx / 2.0, cy + dy / 2.0, debris_drop_z_m])
+                p3 = np.array([cx - dx / 2.0, cy + dy / 2.0, debris_drop_z_m])
+                debris_tris.append((p0, p1, p2))
+                debris_tris.append((p0, p2, p3))
         else:
-            if len(pts) >= 4:
+            if len(pts) == 3:
+                surviving_tris.append((pts[0], pts[1], pts[2]))
+            elif len(pts) >= 4:
                 surviving_tris.append((pts[0], pts[1], pts[2]))
                 surviving_tris.append((pts[0], pts[2], pts[3]))
 
@@ -223,8 +232,11 @@ def bboxes_to_fds_holes(
 
 def _parse_existing_obsts(fds_content: str) -> list[tuple[BBox, str]]:
     """從原始 FDS 檔中解析既有 `&OBST` 的包絡盒與 SURF 資訊，避免動態殘骸重疊觸發 FDS ERROR(615)。"""
+    cleaned = "\n".join(
+        line.split("!", 1)[0] for line in fds_content.splitlines()
+    )
     results: list[tuple[BBox, str]] = []
-    for m in re.finditer(r"&OBST\b([^/]*)/", fds_content, flags=re.IGNORECASE | re.DOTALL):
+    for m in re.finditer(r"&OBST\b([^/]*)/", cleaned, flags=re.IGNORECASE | re.DOTALL):
         body = m.group(1)
         xb_m = re.search(r"\bXB\s*=\s*([-+0-9.eE,\s]+)", body, flags=re.IGNORECASE)
         if not xb_m:
@@ -468,24 +480,32 @@ def generate_fds_restart_case(
         flags=re.IGNORECASE,
     )
 
-    # 3. 僅在 binary_restart 模式注入 RESTART=.TRUE.
+    # 3. 僅在 binary_restart 模式注入或覆寫 RESTART=.TRUE.
     if mode == "binary_restart":
-        if re.search(r"&MISC\b", content, re.IGNORECASE):
-            if not re.search(r"\bRESTART\s*=", content, re.IGNORECASE):
+        if re.search(r"^\s*&MISC\b", content, re.IGNORECASE | re.MULTILINE):
+            if re.search(r"\bRESTART\s*=\s*\.(?:TRUE|FALSE)\.", content, re.IGNORECASE):
                 content = re.sub(
-                    r"(&MISC\b)",
-                    r"\1 RESTART=.TRUE.,",
+                    r"\bRESTART\s*=\s*\.(?:TRUE|FALSE)\.",
+                    "RESTART=.TRUE.",
                     content,
                     count=1,
                     flags=re.IGNORECASE,
                 )
+            else:
+                content = re.sub(
+                    r"(^\s*&MISC\b)",
+                    r"\1 RESTART=.TRUE.,",
+                    content,
+                    count=1,
+                    flags=re.IGNORECASE | re.MULTILINE,
+                )
         else:
             content = re.sub(
-                r"(&TAIL\b)",
+                r"(^\s*&TAIL\b)",
                 "&MISC RESTART=.TRUE. /\n\n\\1",
                 content,
                 count=1,
-                flags=re.IGNORECASE,
+                flags=re.IGNORECASE | re.MULTILINE,
             )
 
     # 4. 在 &TAIL / 前插入爆破破口 (&HOLE) 與坍塌殘骸 (&OBST)

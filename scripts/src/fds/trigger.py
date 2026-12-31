@@ -68,9 +68,17 @@ def _find_project_root(
 
 
 def _resolve_path(value: "str | Path", base: Path) -> Path:
-    """把 `value` 解析為絕對路徑；若已是絕對路徑則直接回傳，否則相對 `base` 解析。"""
+    """把 `value` 解析為絕對路徑；相對路徑優先相對於 `base`，若不存在且相對於目前工作目錄存在則採後者。"""
     p = Path(value)
-    return p if p.is_absolute() else (base / p).resolve()
+    if p.is_absolute():
+        return p
+    from_base = (base / p).resolve()
+    if from_base.exists():
+        return from_base
+    from_cwd = p.resolve()
+    if from_cwd.exists():
+        return from_cwd
+    return from_base
 
 
 def _latest_matching_dir(pattern_root: Path, glob: str = "*") -> Optional[Path]:
@@ -167,7 +175,7 @@ def load_config(
     merged: dict[str, Any] = {
         "fds_cases_root": "fds",
         "fds_case_dir": None,  # 若仍為 None，稍後自動偵測最新案例目錄
-        "fds_chid": "minyung_360s",
+        "fds_chid": "minyung_c40p_cloud",
         "blastfoam_data_dir": "data",
         "fuel_species": "C16H32O4",
         "fuel_library": dict(DEFAULT_FUEL_LIBRARY),
@@ -384,9 +392,11 @@ def _resolve_plot3d_channels(sim: Any, fuel_species: str) -> dict[str, Any]:
     return channels
 
 
-def get_available_plot3d_times(data_dir: Path, config: TriggerConfig) -> list[float]:
+def get_available_plot3d_times(
+    data_dir: Path, config: TriggerConfig, *, force_reload: bool = False
+) -> list[float]:
     """回傳指定 FDS 輸出目錄中所有可用的 PLOT3D 時間步（秒）。"""
-    sim = _get_fdsreader_sim(data_dir)
+    sim = _get_fdsreader_sim(data_dir, force_reload=force_reload)
     if len(sim.data_3d) == 0:
         return []
     return [float(t) for t in sim.data_3d[0].times]
@@ -472,16 +482,18 @@ def _burgess_wheeler_correction(
     heat_of_combustion_kJ_per_kg: float,
     temperature_field_K: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Burgess-Wheeler 定律：依溫度動態修正 LEL/UEL（皆為體積百分比 vol%）。
+    """Zabetakis (1965) / Burgess-Wheeler 溫度修正：動態計算高溫下之 LEL/UEL（單位 vol%）。
 
-    注意：UEL 的修正式文獻上並無如 LEL 般廣泛驗證的標準公式，此處採對稱外推
-    作為工程級近似（隨溫度同比例放寬上限）。正式使用前請以文獻或實驗數據核實，
-    並在期末報告中註明此為簡化假設。
+    採用 SFPE Handbook / U.S. Bureau of Mines Bulletin 627 無因次修正係數：
+        LEL(T) = LEL(298.15 K) * [1 - 0.000721 * (T - 298.15)]
+    （保留 heat_of_combustion_kJ_per_kg 參數以維持 API 相容；UEL 採對稱放寬作為工程近似。）
     """
-    delta_t = temperature_field_K - 298.0
-    lel_t = lel_298 * (1.0 - 0.75 / heat_of_combustion_kJ_per_kg * delta_t)
-    uel_t = uel_298 * (1.0 + 0.75 / heat_of_combustion_kJ_per_kg * delta_t)
-    return np.clip(lel_t, a_min=0.0, a_max=None), uel_t
+    _ = heat_of_combustion_kJ_per_kg
+    delta_t = temperature_field_K - 298.15
+    coeff = 0.000721
+    lel_t = lel_298 * (1.0 - coeff * delta_t)
+    uel_t = uel_298 * (1.0 + coeff * delta_t)
+    return np.clip(lel_t, a_min=0.05 * lel_298, a_max=None), np.clip(uel_t, a_min=lel_298, a_max=100.0)
 
 
 def _label_3d_connected(raw_mask: np.ndarray) -> tuple[np.ndarray, int]:
@@ -860,20 +872,34 @@ def main_controller(
     seen_plot3d_times: set[float] = set()
 
     while True:
+        devc_df: Optional[pd.DataFrame] = None
         if screen_with_devc:
             _, devc_df = read_devc_screening(csv_path, config)
             candidate_times = sorted(float(t) for t in devc_df.index if float(t) not in seen_times)
+            fuel_prop = config.fuel_params
+            fuel_cols = [
+                c for c in devc_df.columns
+                if any(tok in str(c).lower() for tok in ("fuel", "vapor", "ch4", "co", config.fuel_species.lower()))
+            ]
+            screen_threshold = 0.8 * float(fuel_prop["LEL"]) / 100.0
         else:
             candidate_times = sorted(
-                t for t in get_available_plot3d_times(output_dir, config) if t not in seen_times
+                t for t in get_available_plot3d_times(output_dir, config, force_reload=live) if t not in seen_times
             )
+            fuel_cols = []
+            screen_threshold = 0.0
 
         for t in candidate_times:
             seen_times.add(t)
-            if screen_with_devc:
-                step_hazard, _ = read_devc_screening(csv_path, config, time_window=(t, t))
+            if screen_with_devc and devc_df is not None:
+                # 直接查表已載入之 devc_df（避免 O(N^2) 重讀磁碟 CSV），且僅在未達門檻時跳過
+                if fuel_cols:
+                    row_vals = devc_df.loc[t, fuel_cols]
+                    max_val = float(np.nanmax(np.asarray(row_vals, dtype=np.float64)))
+                    step_hazard = bool(np.isfinite(max_val) and max_val >= screen_threshold)
+                else:
+                    step_hazard, _ = read_devc_screening(csv_path, config, time_window=(t, t))
                 if not step_hazard:
-                    tracker.update(False, None)
                     continue
 
             frames = read_plot3d_fields(smv_path, output_dir, t, config, force_reload=live)

@@ -9,9 +9,10 @@ from odbAccess import openOdb
 def main():
     odb_path = sys.argv[1]
     out_json = sys.argv[2]
+    step_name = sys.argv[3] if len(sys.argv) >= 4 else "BLAST_IMPACT"
     odb = openOdb(odb_path, readOnly=True)
     inst = list(odb.rootAssembly.instances.values())[0]
-    step = odb.steps["BLAST_IMPACT"]
+    step = odb.steps[step_name] if step_name in odb.steps else list(odb.steps.values())[-1]
 
     comp_names = [
         "WALL_NORTH",
@@ -109,12 +110,13 @@ def main():
         t_ms = round(float(fr.frameValue) * 1000.0, 3)
         mx_u_glass = 0.0
         mx_u_rc = 0.0
-        for v in fr.fieldOutputs["U"].values:
-            mag = float(v.magnitude) * 1000.0
-            if v.nodeLabel in glass_nids and mag > mx_u_glass:
-                mx_u_glass = mag
-            if v.nodeLabel in rc_nids and mag > mx_u_rc:
-                mx_u_rc = mag
+        if "U" in fr.fieldOutputs:
+            for v in fr.fieldOutputs["U"].values:
+                mag = float(v.magnitude) * 1000.0
+                if v.nodeLabel in glass_nids and mag > mx_u_glass:
+                    mx_u_glass = mag
+                if v.nodeLabel in rc_nids and mag > mx_u_rc:
+                    mx_u_rc = mag
         n_del_glass = 0
         if glass_es is not None and "STATUS" in fr.fieldOutputs:
             el_st = {}
@@ -130,9 +132,28 @@ def main():
             "glass_deleted_count": n_del_glass,
         })
 
+    # Extract Explicit energy balance quality metrics (ALLAE/ALLIE hourglass check, ETOTAL)
+    energy_balance = {}
+    for hr_name, hr in step.historyRegions.items():
+        if "ALLIE" in hr.historyOutputs or "ALLAE" in hr.historyOutputs:
+            for key in ("ALLIE", "ALLKE", "ALLAE", "ALLSE", "ALLPD", "ALLWK", "ETOTAL"):
+                if key in hr.historyOutputs:
+                    data = hr.historyOutputs[key].data
+                    if data:
+                        vals = [float(pair[1]) for pair in data]
+                        energy_balance[key + "_final_J"] = round(vals[-1], 4)
+                        energy_balance[key + "_max_J"] = round(max(vals), 4)
+            allie_max = energy_balance.get("ALLIE_max_J", 0.0)
+            allae_max = energy_balance.get("ALLAE_max_J", 0.0)
+            if allie_max > 1e-6:
+                energy_balance["hourglass_ratio_pct"] = round(100.0 * allae_max / allie_max, 2)
+            break
+
     payload = {
         "odb_path": odb_path,
+        "step_name": step.name,
         "components": comp_stats,
+        "energy_balance": energy_balance,
         "time_history": time_history,
     }
     with open(out_json, "w") as f:
