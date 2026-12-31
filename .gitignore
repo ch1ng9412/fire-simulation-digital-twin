@@ -22,6 +22,7 @@ fds/**/*.ge1
 fds/**/*.err
 fds/**/*.fyi
 fds/**/*_devc.csv
+fds/**/*_devc_ctrl_log.csv
 fds/**/*_hrr.csv
 fds/**/*_steps.csv
 fds/**/*_cat.csv

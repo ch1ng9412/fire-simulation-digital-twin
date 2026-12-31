@@ -20,12 +20,13 @@ from src.coupling import (
 
 
 def test_structural_mesh_roundtrip_and_normals() -> None:
-    mesh = build_mingyang_representative_mesh(elem_size=2.0)
-    assert len(mesh.node_ids) > 20
-    assert len(mesh.elem_ids) > 20
-    assert set(mesh.elsets.keys()) == {"WALL_NORTH", "WALL_EAST", "SLAB_2F"}
+    mesh = build_mingyang_representative_mesh(elem_size=1.0)
+    # 確認符合 Abaqus Learning Edition 1,000 節點上限，且同時具備 RC 牆板、真實開窗玻璃與鋼構框架
+    assert 350 < len(mesh.node_ids) < 1000
+    expected_sets = {"WALL_NORTH", "WALL_EAST", "SLAB_2F", "GLASS_WINDOWS", "STEEL_COLUMNS", "STEEL_BEAMS"}
+    assert set(mesh.elsets.keys()) == expected_sets
 
-    # 驗證所有構件正法向量一致指向 1F 爆炸室之外（WALL_NORTH: +Y, WALL_EAST: +X, SLAB_2F: +Z）
+    # 驗證所有 2D 殼構件正法向量一致指向 1F 爆炸室之外（WALL_NORTH: +Y, WALL_EAST: +X, SLAB_2F: +Z）
     eid_to_idx = {int(eid): i for i, eid in enumerate(mesh.elem_ids)}
     for eid in mesh.elsets["WALL_NORTH"]:
         assert np.allclose(mesh.elem_normals[eid_to_idx[eid]], [0.0, 1.0, 0.0], atol=1e-6)
@@ -33,6 +34,12 @@ def test_structural_mesh_roundtrip_and_normals() -> None:
         assert np.allclose(mesh.elem_normals[eid_to_idx[eid]], [1.0, 0.0, 0.0], atol=1e-6)
     for eid in mesh.elsets["SLAB_2F"]:
         assert np.allclose(mesh.elem_normals[eid_to_idx[eid]], [0.0, 0.0, 1.0], atol=1e-6)
+    for eid in mesh.elsets["STEEL_COLUMNS"]:
+        assert mesh.elem_types[eid] == "B31"
+        assert not mesh.is_shell_element(eid_to_idx[eid])
+    for eid in mesh.elsets["STEEL_BEAMS"]:
+        assert mesh.elem_types[eid] == "B31"
+        assert not mesh.is_shell_element(eid_to_idx[eid])
 
     with tempfile.TemporaryDirectory() as tmp:
         inp_path = export_structural_mesh_inp(mesh, Path(tmp) / "mesh.inp")
@@ -40,7 +47,7 @@ def test_structural_mesh_roundtrip_and_normals() -> None:
         assert len(reloaded.node_ids) == len(mesh.node_ids)
         assert len(reloaded.elem_ids) == len(mesh.elem_ids)
         assert np.allclose(reloaded.node_coords, mesh.node_coords, atol=1e-4)
-        assert set(reloaded.elsets.keys()) == {"WALL_NORTH", "WALL_EAST", "SLAB_2F"}
+        assert set(reloaded.elsets.keys()) == expected_sets
         assert "FIXED_BASE" in reloaded.nsets
     print("[PASS] test_structural_mesh_roundtrip_and_normals")
 

@@ -37,7 +37,7 @@ writeFormat     ascii;
 
 writePrecision  6;
 
-writeCompression off;
+writeCompression {{ write_compression | default('on') }};
 
 timeFormat      general;
 
@@ -47,7 +47,7 @@ runTimeModifiable true;
 
 adjustTimeStep  yes;
 
-maxCo           {{ max_co | default(0.5) }};
+maxCo           {{ max_co | default(0.3) }};
 
 maxDeltaT       {{ max_delta_t | default(1e-3) }};
 

@@ -26,7 +26,7 @@ lowerRefineLevel    {{ lower_refine_level | default('0.1') }};
 unrefineLevel       {{ unrefine_level | default('0.05') }};
 nBufferLayers       {{ n_buffer_layers | default(2) }};
 maxRefinement       {{ max_refinement | default(3) }}; // 1m背景對半切3次 -> 0.125m高解析
-maxCells            {{ max_cells | default(4000000) }};
+maxCells            {{ max_cells | default(1500000) }};
 dumpLevel           {{ dump_level | default('true') }};
 {% else %}
 dynamicRefineFvMeshCoeffs
@@ -39,7 +39,7 @@ dynamicRefineFvMeshCoeffs
     unrefineLevel       {{ unrefine_level | default('1.02e5') }};     // 102 kPa (波前離開後還原)
     nBufferLayers       {{ n_buffer_layers | default(2) }};
     maxRefinement       {{ max_refinement | default(3) }};
-    maxCells            {{ max_cells | default(4000000) }};
+    maxCells            {{ max_cells | default(1500000) }};
 
     correctFluxes
     (

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -18,7 +19,13 @@ from pathlib import Path
 from typing import Optional
 
 COMMON_ABAQUS_PATHS = (
+    Path(r"C:\Program Files\SIMULIA\Commands\abaqus.bat"),
+    Path(r"C:\Program Files\SIMULIA\Commands\abq2026le.bat"),
+    Path(r"C:\Program Files\SIMULIA\Commands\abq2026.bat"),
+    Path(r"C:\Program Files\SIMULIA\Commands\abq2025le.bat"),
+    Path(r"C:\Program Files\SIMULIA\Commands\abq2025.bat"),
     Path(r"C:\SIMULIA\Commands\abaqus.bat"),
+    Path(r"C:\SIMULIA\Commands\abq2026le.bat"),
     Path(r"C:\SIMULIA\Commands\abq2024.bat"),
     Path(r"C:\SIMULIA\Commands\abq2023.bat"),
     Path(r"C:\SIMULIA\Commands\abq2022.bat"),
@@ -59,6 +66,17 @@ def check_abaqus_ready(preferred: str = "abaqus") -> tuple[bool, str]:
     return True, exe
 
 
+def _build_ascii_safe_env(work_dir: Path) -> tuple[dict[str, str], Path]:
+    """為 Abaqus 建立純 ASCII 暫存目錄並覆寫 TEMP/TMP，避免中文 Windows 使用者路徑導致 Abaqus 報錯。"""
+    scratch_dir = work_dir / "_abaqus_scratch"
+    scratch_dir.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["TEMP"] = str(scratch_dir)
+    env["TMP"] = str(scratch_dir)
+    env["TMPDIR"] = str(scratch_dir)
+    return env, scratch_dir
+
+
 def build_abaqus_job_command(
     job_inp_path: Path | str,
     *,
@@ -66,6 +84,7 @@ def build_abaqus_job_command(
     cpus: int = 4,
     double_precision: bool = True,
     abaqus_cmd: str = "abaqus",
+    scratch_dir: Optional[Path | str] = None,
 ) -> list[str]:
     inp = Path(job_inp_path).resolve()
     jname = job_name or inp.stem
@@ -77,6 +96,8 @@ def build_abaqus_job_command(
         "ask_delete=OFF",
         "interactive",
     ]
+    if scratch_dir is not None:
+        cmd.append(f"scratch={Path(scratch_dir).resolve()}")
     if double_precision:
         cmd.append("double=both")
     return cmd
@@ -138,12 +159,14 @@ def run_abaqus_job(
     sta_path = work_dir / f"{jname}.sta"
 
     exe = find_abaqus_executable(abaqus_cmd) or abaqus_cmd
+    env, scratch_dir = _build_ascii_safe_env(work_dir)
     cmd = build_abaqus_job_command(
         inp,
         job_name=jname,
         cpus=cpus,
         double_precision=double_precision,
         abaqus_cmd=exe,
+        scratch_dir=scratch_dir,
     )
 
     if dry_run:
@@ -164,7 +187,7 @@ def run_abaqus_job(
         raise RuntimeError(msg)
 
     print(f"> 啟動 Abaqus/Explicit 求解 ({jname}, cpus={cpus})...")
-    proc = subprocess.run(cmd, cwd=str(work_dir))
+    proc = subprocess.run(cmd, cwd=str(work_dir), env=env)
     completed = proc.returncode == 0 and _check_sta_completed(sta_path)
     if not completed:
         raise RuntimeError(
@@ -217,7 +240,8 @@ def run_abaqus_odb_export(
     if not odb.exists():
         raise FileNotFoundError(f"找不到 Abaqus .odb 檔案：{odb}")
 
-    proc = subprocess.run(cmd)
+    env, _ = _build_ascii_safe_env(odb.parent)
+    proc = subprocess.run(cmd, env=env)
     if proc.returncode != 0:
         raise RuntimeError(f"Abaqus ODB 後處理匯出失敗，結束碼：{proc.returncode}")
     print(f"> 已完成 Abaqus ODB 匯出：{output_stl_path} & {output_summary_json}")

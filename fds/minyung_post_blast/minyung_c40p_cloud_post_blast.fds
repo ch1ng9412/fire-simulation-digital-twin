@@ -1205,28 +1205,8 @@
 ! =============================================================================
 ! Stage 4 動態閉環回饋（模式：timed_breach | 爆炸時刻 t=70.03 s）
 ! 由 Abaqus 結構破壞分析匯回之破口 (&HOLE) 與坍塌殘骸 (&OBST)
-! 破壞比例：8.56% (28/327 單元)
+! 破壞比例：0.0% (0/487 單元)
 ! =============================================================================
 &DEVC ID='Blast_Time_Trigger', QUANTITY='TIME', XYZ=260.545,172.755,0.382, SETPOINT=70.03, INITIAL_STATE=.FALSE. /
-&HOLE ID='Blast_Breach_001', XB=255.943,257.924,170.500,171.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_002', XB=255.943,256.933,173.500,174.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_003', XB=257.924,258.914,168.500,170.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_004', XB=257.924,258.914,173.500,174.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_005', XB=259.905,262.876,173.500,174.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_006', XB=256.933,257.924,175.500,176.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_007', XB=258.914,259.905,175.500,176.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_008', XB=260.895,261.886,175.500,176.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_009', XB=262.876,263.867,175.500,176.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_010', XB=259.905,260.895,169.500,170.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_011', XB=257.924,260.895,171.500,172.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_012', XB=258.914,261.886,172.500,173.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_013', XB=258.914,261.886,174.500,175.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_014', XB=258.914,261.886,176.500,177.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_015', XB=262.876,264.857,174.500,175.500,2.550,3.050, DEVC_ID='Blast_Time_Trigger' /
-&OBST ID='Blast_Debris_001', XB=256.000,258.000,174.000,175.000,0.000,1.000, COLOR='DARK GRAY', SURF_ID='INERT', DEVC_ID='Blast_Time_Trigger' /
-&OBST ID='Blast_Debris_002', XB=261.000,266.000,174.000,176.000,0.000,1.000, COLOR='DARK GRAY', SURF_ID='INERT', DEVC_ID='Blast_Time_Trigger' /
-&OBST ID='Blast_Debris_003', XB=257.000,266.000,176.000,177.000,0.000,1.000, COLOR='DARK GRAY', SURF_ID='INERT', DEVC_ID='Blast_Time_Trigger' /
-&OBST ID='Blast_Debris_004', XB=258.000,260.000,168.000,170.000,0.000,1.000, COLOR='DARK GRAY', SURF_ID='INERT', DEVC_ID='Blast_Time_Trigger' /
-&OBST ID='Blast_Debris_005', XB=259.000,263.000,177.000,178.000,0.000,1.000, COLOR='DARK GRAY', SURF_ID='INERT', DEVC_ID='Blast_Time_Trigger' /
 
 &TAIL /

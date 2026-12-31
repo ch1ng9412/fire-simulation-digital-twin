@@ -212,6 +212,7 @@ def build_steps(
     cell_size_m: float = 0.5,
     blast_end_time: float = 0.05,
     wall_write_interval: float = 0.0005,
+    max_cells: int = 1500000,
     run_docker: bool = False,
     dry_run_docker: bool = False,
     docker_image: str = blastfoam.DEFAULT_IMAGE,
@@ -298,6 +299,7 @@ def build_steps(
                 ),
                 lambda ctx: blastfoam.gen_dynamicMeshDict(
                     spec_name_list=ctx["parse_fds"].SPEC_ID,
+                    max_cells=max_cells,
                 ),
                 lambda ctx: blastfoam.gen_phaseProperties(
                     spec_name_list=ctx["parse_fds"].SPEC_ID,
@@ -388,6 +390,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--cell-size", type=float, default=0.5, help="裁切後背景網格尺寸 (m)")
     parser.add_argument("--end-time", type=float, default=0.05, help="BlastFOAM 模擬結束時間 (s)")
     parser.add_argument("--wall-write-interval", type=float, default=0.0005, help="牆面超壓 VTK 取樣間隔 (s)")
+    parser.add_argument("--max-cells", type=int, default=1500000, help="AMR 動態網格總數上限（避免記憶體 OOM）")
     parser.add_argument("--cores", type=int, default=CORE_NUM, help="平行運算核心數 (decomposeParDict)")
     parser.add_argument("--run-docker", action="store_true", help="建案後直接啟動 Docker 執行 BlastFOAM")
     parser.add_argument("--dry-run-docker", action="store_true", help="建案後僅印出 Docker 執行指令")
@@ -412,6 +415,7 @@ def main(argv: Optional[list[str]] = None) -> dict[str, Any]:
         cell_size_m=args.cell_size,
         blast_end_time=args.end_time,
         wall_write_interval=args.wall_write_interval,
+        max_cells=args.max_cells,
         run_docker=args.run_docker,
         dry_run_docker=args.dry_run_docker,
         docker_image=args.docker_image,

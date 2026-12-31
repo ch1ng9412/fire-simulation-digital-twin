@@ -257,9 +257,11 @@ def map_blast_pressure_to_abaqus(
     csv_path = out_dir / "abaqus_surface_overpressure.csv"
     elem_df.to_csv(csv_path, index=False, encoding="utf-8-sig")
 
-    # 依分區彙整面積加權平均超壓時程，輸出 Abaqus *ELSET + *AMPLITUDE + *DSLOAD
+    # 僅針對 2D 殼單元 (S4R/S3R) 建立 *SURFACE (SNEG) 與 *DSLOAD 面壓分區，跳過 1D 梁柱 (B31)
     zone_to_indices: dict[str, list[int]] = {}
     for idx, zid in enumerate(zone_ids):
+        if not mesh.is_shell_element(idx):
+            continue
         zone_to_indices.setdefault(zid, []).append(idx)
 
     zone_histories: dict[str, list[tuple[float, float]]] = {}

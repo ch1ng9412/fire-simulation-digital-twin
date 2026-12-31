@@ -70,13 +70,17 @@ def _build_cdp_material_block() -> str:
         _EC2_CDP_TEMPS_C, _EC2_CDP_FC_PA, _EC2_CDP_EPS_C_IN, _EC2_CDP_EPS_T_CK
     ):
         ft = 0.10 * fc
-        comp_hard_lines.append(f"{fc:.2e}, 0.0000, {t_c:.1f}")
-        comp_hard_lines.append(f"{0.50 * fc:.2e}, {eps_c:.4f}, {t_c:.1f}")
+        # Abaqus *CONCRETE COMPRESSION HARDENING / TENSION STIFFENING 第 3 欄為應變率（不考慮時留空），第 4 欄才是溫度！
+        comp_hard_lines.append(f"{fc:.2e}, 0.0000, , {t_c:.1f}")
+        comp_hard_lines.append(f"{0.50 * fc:.2e}, {eps_c:.4f}, , {t_c:.1f}")
+        # *CONCRETE COMPRESSION/TENSION DAMAGE 無應變率欄，第 3 欄即為溫度
         comp_dmg_lines.append(f"0.00, 0.0000, {t_c:.1f}")
         comp_dmg_lines.append(f"{_EC2_CDP_DC_MAX:.2f}, {eps_c:.4f}, {t_c:.1f}")
 
-        tens_stiff_lines.append(f"{ft:.2e}, 0.0000, {t_c:.1f}")
-        tens_stiff_lines.append(f"{0.10 * ft:.2e}, {eps_t:.4f}, {t_c:.1f}")
+        tens_stiff_lines.append(f"{ft:.2e}, 0.0000, , {t_c:.1f}")
+        # 確保殘餘抗拉應力 >= 0.01 * ft(20°C)，消除 Abaqus 前處理最小值警告
+        ft_res = max(0.10 * ft, 0.011 * 0.10 * _EC2_CDP_FC_PA[0])
+        tens_stiff_lines.append(f"{ft_res:.2e}, {eps_t:.4f}, , {t_c:.1f}")
         tens_dmg_lines.append(f"0.00, 0.0000, {t_c:.1f}")
         tens_dmg_lines.append(f"{_EC2_CDP_DT_MAX:.2f}, {eps_t:.4f}, {t_c:.1f}")
 
@@ -107,6 +111,69 @@ def _build_cdp_material_block() -> str:
     )
 
 
+def _build_glass_material_block() -> str:
+    """產出明揚外牆強化／退火玻璃窗高溫弱化＋脆性破裂刪除本構 (*BRITTLE CRACKING + *BRITTLE FAILURE)。"""
+    return "\n".join(
+        [
+            "*MATERIAL, NAME=GLASS_WINDOW_BRITTLE",
+            "*DENSITY",
+            "2500.0,",
+            "*ELASTIC",
+            "** E(Pa), nu, Temp(C) — 建築玻璃高溫軟化",
+            "7.00e+10, 0.22, 20.0",
+            "6.50e+10, 0.22, 300.0",
+            "4.00e+10, 0.22, 500.0",
+            "1.00e+10, 0.22, 700.0",
+            "*BRITTLE CRACKING, TYPE=STRAIN",
+            "** direct_stress(Pa), cracking_strain, Temp(C) — 建築玻璃受火軟化後於低超壓即脆裂",
+            "3.00e+07, 0.0000, 20.0",
+            "0.00e+00, 0.0010, 20.0",
+            "1.80e+07, 0.0000, 300.0",
+            "0.00e+00, 0.0010, 300.0",
+            "8.00e+06, 0.0000, 500.0",
+            "0.00e+00, 0.0010, 500.0",
+            "3.00e+06, 0.0000, 700.0",
+            "0.00e+00, 0.0010, 700.0",
+            "*BRITTLE SHEAR, TYPE=RETENTION FACTOR",
+            "1.00, 0.0000",
+            "0.00, 0.0010",
+            "*BRITTLE FAILURE",
+            "** cracking_failure_strain — 貫穿裂縫即刪除玻璃單元 (STATUS=0)",
+            "0.0010",
+        ]
+    )
+
+
+def _build_steel_material_block() -> str:
+    """產出依 Eurocode 3 (EN 1993-1-2) 高溫降伏與勁度折減之結構鋼本構 (S355)。"""
+    return "\n".join(
+        [
+            "*MATERIAL, NAME=STEEL_S355_THERMAL",
+            "*DENSITY",
+            "7850.0,",
+            "*ELASTIC",
+            "** E(Pa), nu, Temp(C) — Eurocode 3 高溫彈性模數折減 k_E",
+            "2.10e+11, 0.30, 20.0",
+            "1.68e+11, 0.30, 300.0",
+            "1.26e+11, 0.30, 500.0",
+            "2.73e+10, 0.30, 700.0",
+            "1.42e+10, 0.30, 900.0",
+            "*PLASTIC",
+            "** yield_stress(Pa), plastic_strain, Temp(C) — Eurocode 3 高溫降伏強度折減 k_y",
+            "3.55e+08, 0.0000, 20.0",
+            "4.20e+08, 0.1500, 20.0",
+            "3.55e+08, 0.0000, 300.0",
+            "4.20e+08, 0.1500, 300.0",
+            "2.77e+08, 0.0000, 500.0",
+            "3.20e+08, 0.1500, 500.0",
+            "8.17e+07, 0.0000, 700.0",
+            "9.50e+07, 0.1500, 700.0",
+            "2.13e+07, 0.0000, 900.0",
+            "2.50e+07, 0.1500, 900.0",
+        ]
+    )
+
+
 def _write_abaqus_master_job_inp(
     output_dir: Path,
     mesh: StructuralMesh,
@@ -118,25 +185,58 @@ def _write_abaqus_master_job_inp(
     step_duration_s: float,
     t_explosion_s: float,
 ) -> Path:
-    """產出可供 Abaqus/Explicit 直接銜接的主控輸入檔（含 Eurocode 高溫材料折減與合法刪除控制）。"""
-    cdp_block = _build_cdp_material_block()
+    """產出可供 Abaqus/Explicit 直接銜接的主控輸入檔（含 RC CDP、玻璃脆裂刪除與鋼構框架本構）。"""
+    elset_names_upper = {k.upper() for k, v in mesh.elsets.items() if v}
+    has_glass = any("GLASS" in k or "WINDOW" in k for k in elset_names_upper)
+    has_steel = any("STEEL" in k or "COLUMN" in k or "BEAM" in k for k in elset_names_upper)
 
-    # 依實際載入的結構網格 elsets 動態產生 *SHELL SECTION，同時相容代表性模型與外部 --abaqus-inp
-    shell_section_lines: list[str] = []
+    material_blocks = [_build_cdp_material_block()]
+    if has_glass:
+        material_blocks.append(_build_glass_material_block())
+    if has_steel:
+        material_blocks.append(_build_steel_material_block())
+    materials_str = "\n**\n".join(material_blocks)
+
+    # 依實際載入的結構網格 elsets 動態產生 *SHELL SECTION 與 *BEAM SECTION
+    section_lines: list[str] = []
     if mesh.elsets:
         for elset_name, eids in mesh.elsets.items():
             if not eids:
                 continue
-            thickness = 0.25 if "WALL" in elset_name.upper() else 0.20
-            shell_section_lines.append(
-                f"*SHELL SECTION, ELSET={elset_name}, MATERIAL=RC_CONCRETE_THERMAL, CONTROLS=EC_DEL"
-            )
-            shell_section_lines.append(f"{thickness:.2f}, 5")
+            upper = elset_name.upper()
+            first_eid = int(eids[0])
+            etype = mesh.elem_types.get(first_eid, "S4R").upper()
+            if etype.startswith("B") or "COLUMN" in upper or "BEAM" in upper:
+                if "COLUMN" in upper:
+                    # 垂直鋼柱（沿 Z 軸）：箱型 0.30m × 0.30m × 15mm，n1=(1,0,0) 與柱軸垂直
+                    section_lines.append(
+                        f"*BEAM SECTION, ELSET={elset_name}, MATERIAL=STEEL_S355_THERMAL, SECTION=BOX"
+                    )
+                    section_lines.append("0.30, 0.30, 0.015, 0.015, 0.015, 0.015")
+                    section_lines.append("1.0, 0.0, 0.0")
+                else:
+                    # 水平主梁（沿 X/Y 軸）：箱型 0.25m × 0.40m × 15mm，n1=(0,0,-1) 同時垂直 X 與 Y 梁軸
+                    section_lines.append(
+                        f"*BEAM SECTION, ELSET={elset_name}, MATERIAL=STEEL_S355_THERMAL, SECTION=BOX"
+                    )
+                    section_lines.append("0.25, 0.40, 0.015, 0.015, 0.015, 0.015")
+                    section_lines.append("0.0, 0.0, -1.0")
+            elif "GLASS" in upper or "WINDOW" in upper:
+                section_lines.append(
+                    f"*SHELL SECTION, ELSET={elset_name}, MATERIAL=GLASS_WINDOW_BRITTLE, CONTROLS=EC_DEL"
+                )
+                section_lines.append("0.012, 3")
+            else:
+                thickness = 0.20
+                section_lines.append(
+                    f"*SHELL SECTION, ELSET={elset_name}, MATERIAL=RC_CONCRETE_THERMAL, CONTROLS=EC_DEL"
+                )
+                section_lines.append(f"{thickness:.2f}, 5")
     else:
-        shell_section_lines.append(
+        section_lines.append(
             "** (外部網格未偵測到具名 ELSET，請依實際模型補充 *SHELL SECTION 或 *SOLID SECTION)"
         )
-    shell_sections_block = "\n".join(shell_section_lines)
+    sections_block = "\n".join(section_lines)
 
     # 僅當網格含 FIXED_BASE 節點集合時自動寫入固接邊界條件，避免外部 .inp 報錯
     if "FIXED_BASE" in mesh.nsets and mesh.nsets["FIXED_BASE"]:
@@ -145,21 +245,21 @@ def _write_abaqus_master_job_inp(
         boundary_block = "** (外部網格未含 FIXED_BASE 節點集合，請依原模型邊界條件補充 *BOUNDARY)"
 
     content = f"""*HEADING
-Mingyang Factory Coupled Fire-Blast Structural Analysis (FDS t={t_explosion_s:.2f}s + BlastFOAM)
+Mingyang Factory Coupled Fire-Blast Substructure Analysis (FDS t={t_explosion_s:.2f}s + BlastFOAM)
 ** Units: SI (m, kg, s, N, Pa, C)
 ** Generated automatically by Stage 3 Spatial Mapping Layer (map_loads_to_abaqus.py)
 **
-** 1. 結構幾何網格（節點、單元與構件集合）
+** 1. 結構幾何網格（RC 牆板、真實開窗玻璃與鋼構梁柱框架）
 *INCLUDE, INPUT={mesh_inp_name}
 **
-** 2. 高溫劣化非線性混凝土損傷塑性本構 (CDP + Eurocode 2 溫度折減 + 單元破壞刪除)
+** 2. 高溫劣化非線性多材料本構（Eurocode 2 RC CDP + 脆性玻璃破裂刪除 + Eurocode 3 鋼構）
 **    註：爆炸高應變率動態放大係數 (Malvar & Crawford, 1998 DIF) 可依實驗標定再調高強度表
-{cdp_block}
+{materials_str}
 **
-** 單元破壞刪除控制（*SECTION CONTROLS 僅含關鍵字參數列、無資料行；SDEG >= 0.95 自動刪除失效單元）
+** 單元破壞刪除控制（*SECTION CONTROLS 僅含關鍵字參數列、無資料行；SDEG >= 0.95 或脆裂即自動刪除）
 *SECTION CONTROLS, NAME=EC_DEL, ELEMENT DELETION=YES, MAX DEGRADATION=0.95
 **
-{shell_sections_block}
+{sections_block}
 **
 ** 3. 來自 FDS 爆炸時刻的預定義結構節點溫度場（爆炸 10~40 ms 期間維持定溫場）
 *INCLUDE, INPUT={temp_inp_name}
@@ -167,7 +267,7 @@ Mingyang Factory Coupled Fire-Blast Structural Analysis (FDS t={t_explosion_s:.2
 ** 4. 來自 BlastFOAM 牆面 VTK 的超壓時程曲線 (*ELSET + *SURFACE + *AMPLITUDE)
 *INCLUDE, INPUT={amp_inp_name}
 **
-** 5. 基礎固接邊界條件
+** 5. 基礎與柱腳固接邊界條件
 {boundary_block}
 **
 ** 6. Abaqus/Explicit 爆炸動力衝擊分析步
@@ -196,6 +296,7 @@ def run_stage3_mapping(
     abaqus_inp_path: Optional[Path | str] = None,
     elem_size_m: float = 1.0,
     zone_grid_m: float = 4.0,
+    step_duration_s: Optional[float] = None,
 ) -> Stage3MappingBundle:
     """執行完整 Stage 3 多物理場空間映射並產製 Abaqus 輸入檔與檢核圖表。"""
     fds_dir = Path(fds_case_dir).resolve()
@@ -241,6 +342,7 @@ def run_stage3_mapping(
     )
 
     # 4. 寫出 Abaqus/Explicit 主控輸入檔與三張對位／診斷視覺化圖表
+    duration = float(step_duration_s) if step_duration_s is not None else max(blast_res.times_s)
     master_job_path = _write_abaqus_master_job_inp(
         out_dir,
         mesh,
@@ -248,7 +350,7 @@ def run_stage3_mapping(
         temp_res.inp_path.name,
         blast_res.inp_path.name,
         "abaqus_blast_dsloads.inp",
-        step_duration_s=max(blast_res.times_s),
+        step_duration_s=duration,
         t_explosion_s=temp_res.actual_fds_time_s,
     )
 
@@ -287,6 +389,7 @@ def main() -> None:
     parser.add_argument("--abaqus-inp", type=str, default=None, help="選用：匯入外部既有 Abaqus .inp 結構網格")
     parser.add_argument("--elem-size", type=float, default=1.0, help="代表性結構網格單元尺寸 (m)")
     parser.add_argument("--zone-grid", type=float, default=4.0, help="載重分區聚合網格尺寸 (m)")
+    parser.add_argument("--step-duration", type=float, default=None, help="選用：覆寫 Abaqus 分析步時長 (s)，預設採 BlastFOAM 最終時間")
     args = parser.parse_args()
 
     run_stage3_mapping(
@@ -297,6 +400,7 @@ def main() -> None:
         abaqus_inp_path=args.abaqus_inp,
         elem_size_m=args.elem_size,
         zone_grid_m=args.zone_grid,
+        step_duration_s=args.step_duration,
     )
 
 
