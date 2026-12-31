@@ -55,37 +55,82 @@ class BlastMappingResult:
 
 
 def read_blastfoam_probes(blast_case_dir: Path | str) -> Optional[ProbeSeries]:
-    """讀取 BlastFOAM `postProcessing/pressureProbes/0/overpressure` 探針時程。"""
-    probe_file = Path(blast_case_dir) / "postProcessing" / "pressureProbes" / "0" / "overpressure"
-    if not probe_file.exists():
+    """讀取並合併 BlastFOAM `postProcessing/pressureProbes/<t>/overpressure` 全部續算段時程。"""
+    probes_root = Path(blast_case_dir) / "postProcessing" / "pressureProbes"
+    if not probes_root.exists():
         return None
+
+    time_dirs: list[tuple[float, Path]] = []
+    for d in probes_root.iterdir():
+        if not d.is_dir():
+            continue
+        pf = d / "overpressure"
+        if not pf.exists():
+            continue
+        try:
+            time_dirs.append((float(d.name), pf))
+        except ValueError:
+            continue
+
+    if not time_dirs:
+        return None
+
+    time_dirs.sort(key=lambda item: item[0])
 
     coords: list[tuple[float, float, float]] = []
-    data_lines: list[str] = []
-    for raw in probe_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-        line = raw.strip()
-        if not line:
+    segments: list[np.ndarray] = []
+    for _, probe_file in time_dirs:
+        seg_coords: list[tuple[float, float, float]] = []
+        data_lines: list[str] = []
+        for raw in probe_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("#"):
+                # 格式: # Probe 0 (263.546 172.755 0.382)
+                if "Probe" in line and "(" in line and ")" in line:
+                    inner = line[line.index("(") + 1 : line.index(")")]
+                    nums = [float(v) for v in inner.split()]
+                    if len(nums) == 3:
+                        seg_coords.append((nums[0], nums[1], nums[2]))
+            else:
+                data_lines.append(line)
+        if not coords and seg_coords:
+            coords = seg_coords
+        if not data_lines:
             continue
-        if line.startswith("#"):
-            # 格式: # Probe 0 (263.546 172.755 0.382)
-            if "Probe" in line and "(" in line and ")" in line:
-                inner = line[line.index("(") + 1 : line.index(")")]
-                nums = [float(v) for v in inner.split()]
-                if len(nums) == 3:
-                    coords.append((nums[0], nums[1], nums[2]))
-        else:
-            data_lines.append(line)
+        arr = np.loadtxt(data_lines)
+        if arr.ndim == 1:
+            arr = arr[None, :]
+        segments.append(arr)
 
-    if not data_lines:
+    if not segments:
         return None
 
-    arr = np.loadtxt(data_lines)
-    if arr.ndim == 1:
-        arr = arr[None, :]
+    # 依時間排序並去除續算接縫處重疊時間點（保留較後段續算資料）
+    merged_rows: list[np.ndarray] = []
+    for idx, seg in enumerate(segments):
+        if idx + 1 < len(segments):
+            next_t0 = float(segments[idx + 1][0, 0])
+            seg = seg[seg[:, 0] < next_t0]
+        if len(seg) > 0:
+            merged_rows.append(seg)
+
+    if not merged_rows:
+        return None
+
+    full = np.vstack(merged_rows)
+    order = np.argsort(full[:, 0], kind="mergesort")
+    full = full[order]
+
+    ov = full[:, 1:].astype(np.float64)
+    # 濾除 OpenFOAM 找不到網格時寫入之極端哨兵值 (如 -1.79769e+307)
+    ov[np.abs(ov) > 1e12] = np.nan
+
     return ProbeSeries(
-        times_s=arr[:, 0],
+        times_s=full[:, 0],
         probe_coords=coords,
-        overpressure_pa=arr[:, 1:],
+        overpressure_pa=ov,
     )
 
 
@@ -149,6 +194,23 @@ def load_wall_vtk_snapshots(
 
     if not times:
         raise RuntimeError(f"在 {wo_dir} 中找不到任何 overpressure_*.vtk 檔案。")
+
+    # 濾除 BlastFOAM 斷點續算重啟瞬間（如 t=0.016 s）overpressure functionObject 尚未更新前寫入之全零偽影幀
+    keep_indices: list[int] = []
+    max_abs_list = [float(np.max(np.abs(vals))) if len(vals) > 0 else 0.0 for _, vals in ov_snaps]
+    for i in range(len(times)):
+        if (
+            0 < i < len(times) - 1
+            and max_abs_list[i] < 1e-6
+            and max_abs_list[i - 1] > 100.0
+            and max_abs_list[i + 1] > 100.0
+        ):
+            continue
+        keep_indices.append(i)
+
+    times = [times[i] for i in keep_indices]
+    ov_snaps = [ov_snaps[i] for i in keep_indices]
+    imp_snaps = [imp_snaps[i] for i in keep_indices]
     return times, ov_snaps, imp_snaps
 
 
@@ -326,15 +388,17 @@ def map_blast_pressure_to_abaqus(
     if probes is not None:
         for j in range(probes.overpressure_pa.shape[1]):
             col = probes.overpressure_pa[:, j]
-            mx_i = int(np.argmax(col))
-            if col[mx_i] > 100.0:
+            if not np.any(np.isfinite(col)):
+                continue
+            mx_i = int(np.nanargmax(col))
+            if float(col[mx_i]) > 100.0:
                 probe_summary.append(
                     {
                         "probe_id": j,
                         "xyz": list(probes.probe_coords[j]) if j < len(probes.probe_coords) else None,
                         "peak_overpressure_kPa": round(float(col[mx_i]) / 1000.0, 3),
                         "arrival_peak_ms": round(float(probes.times_s[mx_i]) * 1000.0, 3),
-                        "min_overpressure_kPa": round(float(col.min()) / 1000.0, 3),
+                        "min_overpressure_kPa": round(float(np.nanmin(col)) / 1000.0, 3),
                     }
                 )
 

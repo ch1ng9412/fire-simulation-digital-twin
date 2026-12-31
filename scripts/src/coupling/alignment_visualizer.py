@@ -124,7 +124,10 @@ def plot_probe_overpressure_curves(
     plotted = 0
     for j in range(vals_kpa.shape[1]):
         col = vals_kpa[:, j]
-        if float(col.max()) > 1.0:  # 僅繪製有效捕捉到衝擊波 (> 1 kPa) 的探針
+        if not np.any(np.isfinite(col)):
+            continue
+        peak_val = float(np.nanmax(col))
+        if peak_val > 1.0:  # 僅繪製有效捕捉到衝擊波 (> 1 kPa) 的探針
             xyz_str = (
                 f"({ps.probe_coords[j][0]:.1f}, {ps.probe_coords[j][1]:.1f}, {ps.probe_coords[j][2]:.1f})"
                 if j < len(ps.probe_coords)
@@ -134,7 +137,7 @@ def plot_probe_overpressure_curves(
                 t_ms,
                 col,
                 linewidth=1.8,
-                label=f"Probe {j} {xyz_str} | Peak={col.max():.1f} kPa",
+                label=f"Probe {j} {xyz_str} | Peak={peak_val:.1f} kPa",
             )
             plotted += 1
 

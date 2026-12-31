@@ -112,34 +112,39 @@ def _build_cdp_material_block() -> str:
 
 
 def _build_glass_material_block() -> str:
-    """產出明揚外牆強化／退火玻璃窗高溫弱化＋脆性破裂刪除本構 (*BRITTLE CRACKING + *BRITTLE FAILURE)。"""
+    """產出明揚廠房 6 mm 一般退火平板玻璃窗高溫弱化＋脆性破裂刪除本構 (*BRITTLE CRACKING + *BRITTLE FAILURE)。
+
+    參考 ASTM E1300 / UFC 3-340-02 工業廠房退火平板玻璃（6 mm）抗爆設計強度：
+    常溫動態抗拉開裂強度約 20 MPa，高溫火場熱衝擊軟化後進一步折減，
+    開裂應變達 0.0005 即貫穿碎裂並自動刪除單元 (STATUS=0)。
+    """
     return "\n".join(
         [
             "*MATERIAL, NAME=GLASS_WINDOW_BRITTLE",
             "*DENSITY",
             "2500.0,",
             "*ELASTIC",
-            "** E(Pa), nu, Temp(C) — 建築玻璃高溫軟化",
+            "** E(Pa), nu, Temp(C) — 建築退火平板玻璃高溫軟化",
             "7.00e+10, 0.22, 20.0",
             "6.50e+10, 0.22, 300.0",
             "4.00e+10, 0.22, 500.0",
             "1.00e+10, 0.22, 700.0",
             "*BRITTLE CRACKING, TYPE=STRAIN",
-            "** direct_stress(Pa), cracking_strain, Temp(C) — 建築玻璃受火軟化後於低超壓即脆裂",
-            "3.00e+07, 0.0000, 20.0",
-            "0.00e+00, 0.0010, 20.0",
-            "1.80e+07, 0.0000, 300.0",
-            "0.00e+00, 0.0010, 300.0",
-            "8.00e+06, 0.0000, 500.0",
-            "0.00e+00, 0.0010, 500.0",
-            "3.00e+06, 0.0000, 700.0",
-            "0.00e+00, 0.0010, 700.0",
+            "** direct_stress(Pa), cracking_strain, Temp(C) — 6 mm 廠房退火平板玻璃常溫 20 MPa，受火軟化後快速脆裂",
+            "2.00e+07, 0.0000, 20.0",
+            "0.00e+00, 0.0005, 20.0",
+            "1.20e+07, 0.0000, 300.0",
+            "0.00e+00, 0.0005, 300.0",
+            "5.00e+06, 0.0000, 500.0",
+            "0.00e+00, 0.0005, 500.0",
+            "2.00e+06, 0.0000, 700.0",
+            "0.00e+00, 0.0005, 700.0",
             "*BRITTLE SHEAR, TYPE=RETENTION FACTOR",
             "1.00, 0.0000",
-            "0.00, 0.0010",
+            "0.00, 0.0005",
             "*BRITTLE FAILURE",
             "** cracking_failure_strain — 貫穿裂縫即刪除玻璃單元 (STATUS=0)",
-            "0.0010",
+            "0.0005",
         ]
     )
 
@@ -225,7 +230,7 @@ def _write_abaqus_master_job_inp(
                 section_lines.append(
                     f"*SHELL SECTION, ELSET={elset_name}, MATERIAL=GLASS_WINDOW_BRITTLE, CONTROLS=EC_DEL"
                 )
-                section_lines.append("0.012, 3")
+                section_lines.append("0.006, 3")
             else:
                 thickness = 0.20
                 section_lines.append(

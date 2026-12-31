@@ -53,6 +53,7 @@ class StructuralMesh:
     elsets: Dict[str, list[int]] = field(default_factory=dict)
     nsets: Dict[str, list[int]] = field(default_factory=dict)
     elem_types: Dict[int, str] = field(default_factory=dict)
+    pin_mpcs: list[tuple[int, int]] = field(default_factory=list)  # (slave_node, master_node) *MPC PIN
     source: str = "representative"
 
     def is_shell_element(self, elem_idx: int) -> bool:
@@ -383,6 +384,35 @@ def build_mingyang_representative_mesh(
     # 移除空集合（例如關閉 windows 時）
     elsets = {k: v for k, v in elsets.items() if v}
 
+    # 5. 玻璃窗框鉸接 (*MPC PIN)：分離玻璃窗與 200 mm RC 牆板/鋼構共用周界節點，
+    #    僅耦合平動自由度 (U1, U2, U3)、釋放轉動約束 (UR1-UR3)，還原真實鋁窗橡膠墊片簡支邊界
+    #    並徹底消除薄殼 (6 mm) 接剛性厚牆 (200 mm) 於 2 層網格下的剪力鎖死 (shear locking)
+    pin_mpcs: list[tuple[int, int]] = []
+    glass_eids_set = set(elsets.get("GLASS_WINDOWS", []))
+    if glass_eids_set:
+        struct_nodes: set[int] = set()
+        for eid, conn in zip(elem_ids_list, elem_conn_list):
+            if eid not in glass_eids_set:
+                struct_nodes.update(conn)
+
+        glass_perimeter_map: dict[int, int] = {}
+        for idx, eid in enumerate(elem_ids_list):
+            if eid not in glass_eids_set:
+                continue
+            new_conn: list[int] = []
+            for nid in elem_conn_list[idx]:
+                if nid in struct_nodes:
+                    if nid not in glass_perimeter_map:
+                        # 複製同座標之玻璃邊界節點並以 *MPC PIN 耦合至主結構窗框節點
+                        new_nid = len(node_coords_list) + 1
+                        node_coords_list.append(node_coords_list[nid - 1])
+                        glass_perimeter_map[nid] = new_nid
+                        pin_mpcs.append((new_nid, nid))
+                    new_conn.append(glass_perimeter_map[nid])
+                else:
+                    new_conn.append(nid)
+            elem_conn_list[idx] = new_conn
+
     node_ids = np.arange(1, len(node_coords_list) + 1, dtype=np.int64)
     node_coords = np.array(node_coords_list, dtype=np.float64)
     coords_map = {int(nid): coord for nid, coord in zip(node_ids, node_coords)}
@@ -412,6 +442,7 @@ def build_mingyang_representative_mesh(
         elsets=elsets,
         nsets=nsets,
         elem_types=elem_types,
+        pin_mpcs=pin_mpcs,
         source="mingyang_1F_NE_substructure",
     )
 
@@ -458,6 +489,12 @@ def export_structural_mesh_inp(mesh: StructuralMesh, output_path: Path | str) ->
         lines.append(f"*NSET, NSET={nset_name}")
         for i in range(0, len(nids), 10):
             lines.append(", ".join(str(n) for n in nids[i : i + 10]))
+
+    if mesh.pin_mpcs:
+        lines.append("** 玻璃窗框簡支鉸接耦合（僅傳遞平動 U1-U3，釋放鋁窗橡膠墊片轉動自由度 UR1-UR3）")
+        lines.append("*MPC")
+        for slave_nid, master_nid in mesh.pin_mpcs:
+            lines.append(f"PIN, {int(slave_nid)}, {int(master_nid)}")
 
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out
