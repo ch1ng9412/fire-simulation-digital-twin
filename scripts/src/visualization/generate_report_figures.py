@@ -236,7 +236,7 @@ def generate_fig01_architecture(out_path: Path, metrics: dict[str, Any]) -> None
         "• 自動掃描 3D 網格濃度/O$_2$/溫度\n"
         f"• 觸發時刻：t = {metrics['t_explosion']:.2f} s\n"
         f"• 氣雲：{metrics['cloud_vol']:.1f} m³ ({metrics['fuel_mass']:.2f} kg)\n"
-        f"• 等效 TNT：W = {metrics['w_tnt']:.2f} kg (T=339°C)",
+        f"• 等效 TNT：W = {metrics['w_tnt']:.2f} kg (T={metrics['t_amb_c']:.0f}°C)",
         "#fefcbf",
         "#975a16",
     )
@@ -247,9 +247,9 @@ def generate_fig01_architecture(out_path: Path, metrics: dict[str, Any]) -> None
         16,
         "Stage 2：BlastFOAM v6.2.0",
         "• Docker 6 核心平行 + AMR 加密\n"
-        "• 模擬時長：0 ~ 25 ms (50 幀 VTK)\n"
-        "• 2F 樓板 138.6 kPa / 北牆 64.0 kPa\n"
-        "• 東牆反射放大 2.2× (12.4 kPa)",
+        f"• 模擬時長：0 ~ 25 ms ({metrics['n_vtk']} 幀 VTK)\n"
+        f"• 2F 樓板 {metrics['slab_peak_kpa']:.1f} kPa / 北牆 {metrics['north_peak_kpa']:.1f} kPa\n"
+        f"• 東牆反射放大 {metrics['ref_ratio']:.2f}× ({metrics['ref_kpa']:.1f} kPa)",
         "#ebf8ff",
         "#2b6cb0",
     )
@@ -261,9 +261,9 @@ def generate_fig01_architecture(out_path: Path, metrics: dict[str, Any]) -> None
         26,
         16,
         "Stage 3：雙場空間映射層",
-        "• FDS 溫度場 (76 ~ 926 °C)\n"
-        "• BlastFOAM 牆面超壓 (35 分區)\n"
-        "• cKDTree 次分米對位 (6.5–13.1 cm)\n"
+        f"• FDS 溫度場 ({metrics['temp_min_c']:.0f} ~ {metrics['temp_max_c']:.0f} °C)\n"
+        f"• BlastFOAM 牆面超壓 ({metrics['n_load_zones']} 分區)\n"
+        f"• cKDTree 次分米對位 ({metrics['nn_min_cm']:.1f}–{metrics['nn_max_cm']:.1f} cm)\n"
         "• 輸出：多材質子結構 .inp",
         "#faf5ff",
         "#6b46c1",
@@ -276,7 +276,7 @@ def generate_fig01_architecture(out_path: Path, metrics: dict[str, Any]) -> None
         "Stage 3→4：Abaqus 2026 Explicit",
         "• 1F 東北角 442 節點 / 487 單元\n"
         "• Eurocode 2/3 高溫折減 + *MPC PIN\n"
-        "• 6 mm 玻璃窗真實碎裂：22/34 (65%)\n"
+        f"• 6 mm 玻璃窗真實碎裂：{metrics['glass_del']}/{metrics['glass_tot']} ({metrics['glass_pct']:.1f}%)\n"
         f"• max U = {metrics['max_u_mm']:.1f} mm, Mises = {metrics['max_mises_mpa']:.1f} MPa",
         "#fff5f5",
         "#c53030",
@@ -287,9 +287,9 @@ def generate_fig01_architecture(out_path: Path, metrics: dict[str, Any]) -> None
         26,
         16,
         "Stage 4：FDS 180 s 動態閉環",
-        "• timed_breach 於 t = 70.05 s 觸發\n"
-        "• 自動開啟 10 處破窗 &HOLE (~20 m²)\n"
-        f"• 閉環峰值 HRR：{metrics['post_peak_hrr_mw']:.1f} MW (+{metrics['hrr_gain_pct']:.1f}%)\n"
+        f"• timed_breach 於 t = {metrics['t_explosion']:.2f} s 觸發\n"
+        f"• 自動開啟 {metrics['n_holes']} 處破窗 &HOLE ({metrics['breach_area_m2']:.1f} m²)\n"
+        f"• 閉環峰值 HRR：{metrics['post_peak_hrr_mw']:.1f} MW ({metrics['hrr_gain_pct']:+.1f}%)\n"
         f"• 1F 火區最高升溫 +{metrics['max_temp_surge_c']:.1f} °C",
         "#f0fff4",
         "#2f855a",
@@ -298,10 +298,10 @@ def generate_fig01_architecture(out_path: Path, metrics: dict[str, Any]) -> None
     # 箭頭連接
     draw_arrow((29.5, 37), (36.5, 37), "PLOT3D / DEVC", dy=2.2, color="#975a16")
     draw_arrow((63.5, 37), (70.5, 37), "trigger.json\ntnt_params.json", dy=2.8, color="#2b6cb0")
-    draw_arrow((84, 28.5), (84, 22.5), "50 幀壁面 VTK", dy=0.0, color="#6b46c1")
+    draw_arrow((84, 28.5), (84, 22.5), f"{metrics['n_vtk']} 幀壁面 VTK", dy=0.0, color="#6b46c1")
     draw_arrow((70.5, 14), (63.5, 14), "雙場 .inp", dy=2.0, color="#c53030")
     draw_arrow((36.5, 14), (29.5, 14), "ODB → STL\ndamage_summary", dy=2.6, color="#2f855a")
-    draw_arrow((16, 22.5), (16, 28.5), "幾何更新閉環\n(10 處 &HOLE)", dy=0.0, color="#2f855a")
+    draw_arrow((16, 22.5), (16, 28.5), f"幾何更新閉環\n({metrics['n_holes']} 處 &HOLE)", dy=0.0, color="#2f855a")
 
     # 跨階段溫度場直連箭頭（FDS -> Stage 3）
     arr_temp = patches.FancyArrowPatch(
@@ -317,7 +317,7 @@ def generate_fig01_architecture(out_path: Path, metrics: dict[str, Any]) -> None
     ax.text(
         50.0,
         25.8,
-        "FDS 爆炸時刻 3D 高溫場直接映射 (t = 70.03 s, 76 ~ 926 °C)",
+        f"FDS 爆炸時刻 3D 高溫場直接映射 (t = {metrics['t_explosion']:.2f} s, {metrics['temp_min_c']:.0f} ~ {metrics['temp_max_c']:.0f} °C)",
         ha="center",
         va="center",
         fontsize=8.3,
@@ -385,11 +385,17 @@ def generate_fig02_substructure(
             patches.Patch(facecolor="#63b3ed", edgecolor="#2b6cb0", label=f"完好 6 mm 玻璃窗 ({len(glass_ok)} 單元)")
         )
     if glass_del:
+        total_glass = len(glass_ok) + len(glass_del)
+        del_pct = 100.0 * len(glass_del) / max(total_glass, 1)
         ax.add_collection3d(
             Poly3DCollection(glass_del, facecolors="#e53e3e", edgecolors="#742a2a", linewidths=1.1, alpha=0.88)
         )
         legend_handles.append(
-            patches.Patch(facecolor="#e53e3e", edgecolor="#742a2a", label=f"Abaqus 碎裂破窗 ({len(glass_del)} 單元 / 64.7%)")
+            patches.Patch(
+                facecolor="#e53e3e",
+                edgecolor="#742a2a",
+                label=f"Abaqus 碎裂破窗 ({len(glass_del)} 單元 / {del_pct:.1f}%)",
+            )
         )
 
     # 鋼構柱與梁 (B31)
@@ -454,11 +460,14 @@ def generate_fig03_stage1_trigger(
     base_hrr_csv: Path,
     base_devc_csv: Path,
     trigger_json: Path,
+    tnt_json: Path,
 ) -> None:
     hrr = _read_fds_csv(base_hrr_csv)
     devc = _read_fds_csv(base_devc_csv)
     trig = json.loads(trigger_json.read_text(encoding="utf-8"))
+    tnt = json.loads(tnt_json.read_text(encoding="utf-8"))
     t_exp = float(trig["t_explosion"])
+    w_tnt = float(tnt["W_tnt_kg"])
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(11.2, 7.6), dpi=300, sharex=True)
 
@@ -469,9 +478,9 @@ def generate_fig03_stage1_trigger(
     l3 = ax1_r.plot(devc["Time"], devc["temp_1F_NE2"], color="#d69e2e", lw=1.5, ls="--", label="1F 上層溫度 temp_1F_NE2 (°C)")
     ax1.axvline(t_exp, color="#1a365d", lw=1.8, ls=":")
     ax1.annotate(
-        f"自動判定爆炸觸發\nt = {t_exp:.2f} s\n雲團 = {trig['cloud_volume_m3']:.1f} m³\nW_TNT = 1.00 kg",
+        f"自動判定爆炸觸發\nt = {t_exp:.2f} s\n雲團 = {trig['cloud_volume_m3']:.1f} m³\nW_TNT = {w_tnt:.2f} kg",
         xy=(t_exp, 83.0),
-        xytext=(t_exp - 64, 72.0),
+        xytext=(6.0, 122.0),
         fontsize=8.8,
         fontweight="bold",
         color="#1a365d",
@@ -514,20 +523,35 @@ def generate_fig04_kingery_bulmash(
     out_path: Path,
     table_csv_path: Path,
     tnt_json: Path,
-) -> pd.DataFrame:
+    blast_summary_json: Path,
+) -> tuple[pd.DataFrame, dict[str, float]]:
     tnt = json.loads(tnt_json.read_text(encoding="utf-8"))
     w_kg = float(tnt["W_tnt_kg"])
     w13 = w_kg ** (1.0 / 3.0)
-    # 爆炸空間高溫 T_amb = 612.15 K 下之實際音速 c0 = sqrt(1.4 * 287.05 * T)
     t_amb = float(tnt["T_ambient"])
     c0_hot = math.sqrt(1.4 * 287.05 * t_amb)
 
-    # 由 BlastFOAM 實測壓力探針讀取並驗證之三組徑向距離數據（前文已完整驗證）
+    # 直接由 blast_mapping_summary.json 動態讀取 BlastFOAM 0~25 ms 實測探針數據
+    summary = json.loads(blast_summary_json.read_text(encoding="utf-8"))
+    probe_map = {int(p["probe_id"]): p for p in summary.get("active_probes", [])}
+
+    def _avg_probes(ids: list[int]) -> tuple[float, float]:
+        pts = [probe_map[i] for i in ids if i in probe_map]
+        p_avg = float(np.mean([float(p["peak_overpressure_kPa"]) for p in pts]))
+        t_avg = float(np.mean([float(p["arrival_peak_ms"]) for p in pts]))
+        return round(p_avg, 2), round(t_avg, 2)
+
+    p3, t3 = _avg_probes([0, 1, 2, 3])
+    p6, t6 = _avg_probes([5, 6, 8])
+    p10_free, t10_free = _avg_probes([11, 13])
+    p10_ref, t10_ref = _avg_probes([10])
+    ref_ratio = p10_ref / max(p10_free, 1e-6)
+
     measured = [
-        {"group": "自由場 R=3.0 m (Probes 0-3 平均)", "R_m": 3.0, "P_kPa": 63.58, "ta_ms": 4.48, "type": "free"},
-        {"group": "自由場 R=6.0 m (Probes 5,6,8 平均)", "R_m": 6.0, "P_kPa": 19.32, "ta_ms": 11.98, "type": "free"},
-        {"group": "自由場 R=10.0 m (Probes 11,13 平均)", "R_m": 10.0, "P_kPa": 5.56, "ta_ms": 24.71, "type": "free"},
-        {"group": "東牆前反射 R=10.0 m (Probe 10)", "R_m": 10.0, "P_kPa": 12.42, "ta_ms": 24.55, "type": "reflected"},
+        {"group": "自由場 R=3.0 m (Probes 0-3 平均)", "R_m": 3.0, "P_kPa": p3, "ta_ms": t3, "type": "free"},
+        {"group": "自由場 R=6.0 m (Probes 5,6,8 平均)", "R_m": 6.0, "P_kPa": p6, "ta_ms": t6, "type": "free"},
+        {"group": "自由場 R=10.0 m (Probes 11,13 平均)", "R_m": 10.0, "P_kPa": p10_free, "ta_ms": t10_free, "type": "free"},
+        {"group": "東牆前反射 R=10.0 m (Probe 10)", "R_m": 10.0, "P_kPa": p10_ref, "ta_ms": t10_ref, "type": "reflected"},
     ]
 
     rows = []
@@ -538,7 +562,7 @@ def generate_fig04_kingery_bulmash(
         ta_std = float(kingery_bulmash_arrival_time_ms(z, w_kg, c0_m_s=340.0, hemispherical=False))
         ta_hot = float(kingery_bulmash_arrival_time_ms(z, w_kg, c0_m_s=c0_hot, hemispherical=False))
         err_p_sph = (m["P_kPa"] - p_sph) / p_sph * 100.0
-        err_ta_std = (m["ta_ms"] - ta_std) / ta_std * 100.0
+        err_ta_hot = (m["ta_ms"] - ta_hot) / ta_hot * 100.0
         rows.append(
             {
                 "測點群組": m["group"],
@@ -551,7 +575,7 @@ def generate_fig04_kingery_bulmash(
                 "KB 常溫到達時間 (ms)": round(ta_std, 2),
                 "KB 火場高溫到達時間 (ms)": round(ta_hot, 2),
                 "BlastFOAM 實測峰值時間 (ms)": m["ta_ms"],
-                "到達時間誤差_vs常溫 (%)": round(err_ta_std, 1),
+                "到達時間誤差_vs高溫 (%)": round(err_ta_hot, 1),
             }
         )
     df_val = pd.DataFrame(rows)
@@ -587,12 +611,12 @@ def generate_fig04_kingery_bulmash(
         s=95,
         zorder=7,
         edgecolor="black",
-        label="BlastFOAM 東牆正前反射 (R=10 m, 2.2×)",
+        label=f"BlastFOAM 東牆正前反射 (R=10 m, {ref_ratio:.2f}×)",
     )
     ann_pos = {
-        3.0: (2.15, 42.0),
-        6.0: (4.45, 23.0),
-        10.0: (6.95, 4.85),
+        3.0: (2.05, 44.0),
+        6.0: (4.15, 29.0),
+        10.0: (6.3, 5.4),
     }
     for m in free_pts:
         z = m["R_m"] / w13
@@ -607,9 +631,9 @@ def generate_fig04_kingery_bulmash(
             arrowprops=dict(arrowstyle="->", color="#9b2c2c", lw=0.9),
         )
     ax1.annotate(
-        "東牆反射 12.4 kPa\n(2.2× 放大)",
-        xy=(10.0 / w13, 12.42),
-        xytext=(5.3, 10.5),
+        f"東牆反射 {p10_ref:.1f} kPa\n({ref_ratio:.2f}× 放大)",
+        xy=(10.0 / w13, p10_ref),
+        xytext=(4.8, 12.2),
         fontsize=8.4,
         fontweight="bold",
         color="#c05621",
@@ -623,8 +647,8 @@ def generate_fig04_kingery_bulmash(
     ax1.legend(loc="lower left", fontsize=8.0)
 
     # 右圖：到達時間 vs Z
-    ax2.plot(z_curve, ta_std_c, color="#2b6cb0", lw=2.2, label="Kingery-Bulmash 理論到達時間 (20 °C, c$_0$=340 m/s)")
-    ax2.plot(z_curve, ta_hot_c, color="#38a169", lw=1.9, ls="--", label=f"火場高溫修正到達時間 ({t_amb-273.15:.0f} °C, c$_0$={c0_hot:.0f} m/s)")
+    ax2.plot(z_curve, ta_std_c, color="#2b6cb0", lw=1.9, ls="--", label="Kingery-Bulmash 常溫到達時間 (20 °C, c$_0$=340 m/s)")
+    ax2.plot(z_curve, ta_hot_c, color="#2f855a", lw=2.3, label=f"火場高溫理論到達時間 ({t_amb-273.15:.0f} °C, c$_0$={c0_hot:.0f} m/s)")
     ax2.scatter(
         [m["R_m"] / w13 for m in free_pts],
         [m["ta_ms"] for m in free_pts],
@@ -632,36 +656,36 @@ def generate_fig04_kingery_bulmash(
         s=95,
         zorder=6,
         edgecolor="black",
-        label="BlastFOAM 實測峰值抵達時間",
+        label="BlastFOAM 高溫空氣實測峰值抵達時間",
     )
     for m in free_pts:
         z = m["R_m"] / w13
         ax2.annotate(
             f"{m['ta_ms']:.1f} ms",
             xy=(z, m["ta_ms"]),
-            xytext=(z + 0.35, m["ta_ms"] - 1.5),
+            xytext=(z + 0.35, m["ta_ms"] - 1.3),
             fontsize=8.6,
             fontweight="bold",
             color="#9b2c2c",
         )
     ax2.set_xlabel("比例距離 Z = R / W^(1/3)  (m / kg^(1/3))", fontweight="bold")
     ax2.set_ylabel("衝擊波抵達時間 t_a  (ms)", fontweight="bold")
-    ax2.set_title("(b) 衝擊波傳播抵達時間驗證", fontsize=11.8, fontweight="bold")
+    ax2.set_title("(b) 衝擊波高溫傳播抵達時間驗證", fontsize=11.8, fontweight="bold")
     ax2.set_xlim(1.5, 12.0)
-    ax2.set_ylim(0, 32)
+    ax2.set_ylim(0, 30)
     ax2.grid(True)
     ax2.legend(loc="upper left", fontsize=8.2)
 
     fig.suptitle(
-        f"Stage 2 爆炸模式精度驗證：Kingery-Bulmash 經驗公式 vs. BlastFOAM (W_TNT = {w_kg:.2f} kg)",
-        fontsize=13.2,
+        f"Stage 2 爆炸模式精度驗證：Kingery-Bulmash 經驗公式 vs. BlastFOAM (W_TNT = {w_kg:.2f} kg, T = {t_amb-273.15:.0f} °C)",
+        fontsize=13.0,
         fontweight="bold",
         y=1.01,
     )
     fig.tight_layout()
     fig.savefig(out_path, bbox_inches="tight", facecolor="white")
     plt.close(fig)
-    return df_val
+    return df_val, {"ref_kpa": p10_ref, "ref_ratio": ref_ratio}
 
 
 # =============================================================================
@@ -685,6 +709,7 @@ def generate_fig05_wall_histories(
 
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13.4, 5.3), dpi=300, gridspec_kw={"width_ratios": [1.45, 1.0]})
 
+    all_ps_kpa: list[float] = []
     for prefix, label, color in comp_cfg:
         # 找該構件峰值最高之 AMP_
         best_name = None
@@ -698,14 +723,18 @@ def generate_fig05_wall_histories(
         if best_name is None:
             continue
         ts, ps = amps[best_name]
-        ax1.plot(ts * 1000.0, ps / 1000.0, color=color, lw=2.2, label=f"{label} | 峰值={best_peak/1000:.1f} kPa")
+        mask_25 = ts <= 0.0255
+        ax1.plot(ts[mask_25] * 1000.0, ps[mask_25] / 1000.0, color=color, lw=2.2, label=f"{label} | 峰值={best_peak/1000:.1f} kPa")
+        all_ps_kpa.extend((ps[mask_25] / 1000.0).tolist())
 
     ax1.axhline(0.0, color="black", lw=0.9, ls="--", alpha=0.6)
     ax1.set_xlabel("爆炸後時間 (ms)", fontweight="bold")
     ax1.set_ylabel("結構面超壓 Overpressure (kPa)", fontweight="bold")
-    ax1.set_title("(a) 各結構構件受爆峰值分區超壓時程（50 幀高解析 VTK）", fontsize=11.4, fontweight="bold")
+    ax1.set_title("(a) 各結構構件受爆峰值分區超壓時程（高溫 0–25 ms VTK）", fontsize=11.4, fontweight="bold")
     ax1.set_xlim(0, 25.2)
-    ax1.set_ylim(-20, 64)
+    y_lo = min(-20.0, (min(all_ps_kpa) - 5.0) if all_ps_kpa else -20.0)
+    y_hi = max(64.0, (max(all_ps_kpa) * 1.15) if all_ps_kpa else 64.0)
+    ax1.set_ylim(y_lo, y_hi)
     ax1.grid(True)
     ax1.legend(loc="upper right", fontsize=8.3)
 
@@ -757,14 +786,23 @@ def generate_fig06_alignment_and_mapping(
     rng = np.random.default_rng(42)
     vtk_sub = vtk_pts[rng.choice(len(vtk_pts), size=min(4500, len(vtk_pts)), replace=False)]
 
+    # 動態計算殼單元四大構件平均對位誤差 (cm) 與溫壓範圍
+    odf["comp"] = odf["zone_id"].apply(lambda s: str(s).split("_X")[0])
+    shell_comps = ["GLASS_WINDOWS", "SLAB_2F", "WALL_NORTH", "WALL_EAST"]
+    comp_nn_cm = [float(odf[odf["comp"] == c]["dist_to_vtk_m"].mean()) * 100.0 for c in shell_comps if (odf["comp"] == c).any()]
+    nn_min_cm = min(comp_nn_cm) if comp_nn_cm else 0.0
+    nn_max_cm = max(comp_nn_cm) if comp_nn_cm else 0.0
+    t_min_c, t_max_c = float(tdf["temp_C"].min()), float(tdf["temp_C"].max())
+    p_max_kpa = float(odf["peak_overpressure_kPa"].max())
+
     fig = plt.figure(figsize=(15.2, 5.4), dpi=300)
 
     # (a) XY 平面次分米對位檢核
     ax1 = fig.add_subplot(131)
     ax1.scatter(vtk_sub[:, 0], vtk_sub[:, 1], s=3, c="#90cdf4", alpha=0.55, label="BlastFOAM 牆面 VTK")
-    ax1.scatter(mesh.node_coords[:, 0], mesh.node_coords[:, 1], s=14, c="#dd6b20", alpha=0.9, label="Abaqus 結構節點 (442)")
+    ax1.scatter(mesh.node_coords[:, 0], mesh.node_coords[:, 1], s=14, c="#dd6b20", alpha=0.9, label=f"Abaqus 結構節點 ({len(mesh.node_ids)})")
     ax1.scatter([exp_xyz[0]], [exp_xyz[1]], s=180, c="#e53e3e", edgecolor="black", marker="*", zorder=6, label="爆炸中心")
-    ax1.set_title("(a) XY 平面空間對位（平均誤差 6.5–13.1 cm）", fontsize=10.6, fontweight="bold")
+    ax1.set_title(f"(a) XY 平面空間對位（平均誤差 {nn_min_cm:.1f}–{nn_max_cm:.1f} cm）", fontsize=10.6, fontweight="bold")
     ax1.set_xlabel("X (m)")
     ax1.set_ylabel("Y (m)")
     ax1.set_aspect("equal", adjustable="box")
@@ -778,7 +816,7 @@ def generate_fig06_alignment_and_mapping(
     cb1 = fig.colorbar(sc1, ax=ax2, shrink=0.68, pad=0.08)
     cb1.set_label("FDS 映射溫度 (°C)", fontsize=8.8)
     ax2.view_init(elev=24, azim=-128)
-    ax2.set_title("(b) FDS → Abaqus 節點溫度場 (76–926 °C)", fontsize=10.6, fontweight="bold")
+    ax2.set_title(f"(b) FDS → Abaqus 節點溫度場 ({t_min_c:.0f}–{t_max_c:.0f} °C)", fontsize=10.6, fontweight="bold")
     ax2.set_xlabel("X (m)")
     ax2.set_ylabel("Y (m)")
     ax2.set_zlabel("Z (m)")
@@ -790,7 +828,7 @@ def generate_fig06_alignment_and_mapping(
     cb2 = fig.colorbar(sc2, ax=ax3, shrink=0.68, pad=0.08)
     cb2.set_label("BlastFOAM 峰值超壓 (kPa)", fontsize=8.8)
     ax3.view_init(elev=24, azim=-128)
-    ax3.set_title("(c) BlastFOAM → Abaqus 峰值超壓 (0–145 kPa)", fontsize=10.6, fontweight="bold")
+    ax3.set_title(f"(c) BlastFOAM → Abaqus 峰值超壓 (0–{p_max_kpa:.0f} kPa)", fontsize=10.6, fontweight="bold")
     ax3.set_xlabel("X (m)")
     ax3.set_ylabel("Y (m)")
     ax3.set_zlabel("Z (m)")
@@ -840,20 +878,31 @@ def generate_fig07_abaqus_response(
     l3 = ax2_r.step(hist["time_ms"], hist["glass_deleted_count"], where="post", color="#dd6b20", lw=2.3, label="累積碎裂刪除玻璃單元數 (共 34 單元)")
     ax2_r.fill_between(hist["time_ms"], 0, hist["glass_deleted_count"], step="post", color="#fbd38d", alpha=0.35)
 
-    ax2.annotate(
-        "首片北窗碎裂\nt = 20.1 ms",
-        xy=(20.1, 26.0),
-        xytext=(6.5, 58.0),
-        fontsize=8.6,
-        fontweight="bold",
-        color="#9b2c2c",
-        bbox=dict(boxstyle="round,pad=0.3", facecolor="#fff5f5", edgecolor="#c53030"),
-        arrowprops=dict(arrowstyle="->", color="#c53030", lw=1.4),
-    )
+    g_comp = comps["GLASS_WINDOWS"]
+    g_del = int(g_comp["deleted_elements"])
+    g_tot = int(g_comp["total_elements"])
+    g_pct = float(g_comp["deleted_pct"])
+    g_max_u = float(g_comp["max_displacement_mm"])
+    g_mises = float(g_comp["max_mises_MPa"])
+
+    first_fail = hist[hist["glass_deleted_count"] > 0]
+    if not first_fail.empty:
+        t_first = float(first_fail.iloc[0]["time_ms"])
+        u_first = float(first_fail.iloc[0]["glass_max_u_mm"])
+        ax2.annotate(
+            f"首片玻璃碎裂\nt = {t_first:.1f} ms",
+            xy=(t_first, u_first),
+            xytext=(max(2.0, t_first - 12.0), max(u_first + 16.0, g_max_u * 0.55)),
+            fontsize=8.6,
+            fontweight="bold",
+            color="#9b2c2c",
+            bbox=dict(boxstyle="round,pad=0.3", facecolor="#fff5f5", edgecolor="#c53030"),
+            arrowprops=dict(arrowstyle="->", color="#c53030", lw=1.4),
+        )
     ax2_r.annotate(
-        f"終態破窗 22/34 (64.7%)\nmax U = {comps['GLASS_WINDOWS']['max_displacement_mm']:.1f} mm\nMises = {comps['GLASS_WINDOWS']['max_mises_MPa']:.1f} MPa",
-        xy=(40.0, 22),
-        xytext=(22.5, 19.5),
+        f"終態破窗 {g_del}/{g_tot} ({g_pct:.1f}%)\nmax U = {g_max_u:.1f} mm\nMises = {g_mises:.1f} MPa",
+        xy=(float(hist["time_ms"].iloc[-1]), g_del),
+        xytext=(21.5, max(g_del * 0.82, 2.0)),
         fontsize=8.3,
         fontweight="bold",
         color="#9c4221",
@@ -865,8 +914,8 @@ def generate_fig07_abaqus_response(
     ax2_r.set_ylabel("碎裂刪除玻璃單元數 (個)", color="#c05621", fontweight="bold")
     ax2.set_title("(b) Abaqus/Explicit 2026 動力反應與漸進破窗歷程", fontsize=11.5, fontweight="bold")
     ax2.set_xlim(0, 41)
-    ax2.set_ylim(0, 108)
-    ax2_r.set_ylim(0, 27)
+    ax2.set_ylim(0, max(g_max_u * 1.18, 20.0))
+    ax2_r.set_ylim(0, max(g_del * 1.30, 5.0))
     ax2.grid(True)
     lines = l1 + l2 + l3
     ax2.legend(lines, [l.get_label() for l in lines], loc="upper left", fontsize=8.0)
@@ -880,6 +929,25 @@ def generate_fig07_abaqus_response(
 # =============================================================================
 # Fig 8 + Table 3: Stage 4 破窗閉環前後火場劇變四合一對比圖
 # =============================================================================
+def _parse_post_blast_holes_info(post_fds_path: Path) -> tuple[int, float]:
+    """從 Stage 4 閉環 FDS 檔解析動態 `&HOLE` 數量與總淨開口面積 (m²)。"""
+    if not post_fds_path.exists():
+        return 0, 0.0
+    txt = post_fds_path.read_text(encoding="utf-8", errors="ignore")
+    matches = re.findall(
+        r"&HOLE\b[^\n/]*\bXB\s*=\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    total_area = 0.0
+    for vals in matches:
+        x1, x2, y1, y2, z1, z2 = (float(v) for v in vals)
+        dims = sorted([abs(x2 - x1), abs(y2 - y1), abs(z2 - z1)])
+        # 最薄維度為穿透牆厚 (0.5 m)，其餘兩維度乘積即開口淨面積
+        total_area += dims[1] * dims[2]
+    return len(matches), round(total_area, 2)
+
+
 def generate_fig08_closed_loop_comparison(
     out_path: Path,
     table_csv_path: Path,
@@ -888,6 +956,9 @@ def generate_fig08_closed_loop_comparison(
     base_devc_csv: Path,
     post_devc_csv: Path,
     t_exp: float,
+    *,
+    n_holes: int = 4,
+    breach_area_m2: float = 8.1,
 ) -> tuple[pd.DataFrame, dict[str, float]]:
     h1 = _read_fds_csv(base_hrr_csv)
     h2 = _read_fds_csv(post_hrr_csv)
@@ -926,22 +997,27 @@ def generate_fig08_closed_loop_comparison(
     t_eval = d1["Time"].values
     t_ne4_post_interp = np.interp(t_eval, d2["Time"].values, d2["temp_1F_NE4"].values)
     diff_ne4 = t_ne4_post_interp - d1["temp_1F_NE4"].values
-    max_temp_surge = float(np.max(diff_ne4[t_eval >= t_exp]))
+    post_mask_t = t_eval >= t_exp
+    rel_idx = int(np.argmax(diff_ne4[post_mask_t]))
+    surge_time_s = float(t_eval[post_mask_t][rel_idx])
+    surge_post_c = float(t_ne4_post_interp[post_mask_t][rel_idx])
+    max_temp_surge = float(diff_ne4[post_mask_t][rel_idx])
 
     table_rows = [
-        ("全廠峰值熱釋放率 HRR (MW)", base_peak_mw, post_peak_mw, f"+{post_peak_mw - base_peak_mw:.1f} MW (+{hrr_gain_pct:.1f}%)"),
-        ("破窗後總釋放熱量 70–180 s (MJ)", e_base_mj, e_post_mj, f"+{e_post_mj - e_base_mj:.0f} MJ (+{(e_post_mj-e_base_mj)/e_base_mj*100:.1f}%)"),
-        ("1F 東北角峰值溫度 temp_1F_NE4 (°C)", t_ne4_base_max, t_ne4_post_max, f"+{t_ne4_post_max - t_ne4_base_max:.1f} °C"),
-        ("1F 東北角峰值溫度 temp_1F_NE3 (°C)", t_ne3_base_max, t_ne3_post_max, f"+{t_ne3_post_max - t_ne3_base_max:.1f} °C"),
-        ("1F 東北角最大同時點溫差 ΔT (°C)", 0.0, max_temp_surge, f"+{max_temp_surge:.1f} °C"),
-        ("1F 氧氣平均濃度 o2_1F_NE3 (vol%)", o2_ne3_base_mean, o2_ne3_post_mean, f"+{o2_ne3_post_mean - o2_ne3_base_mean:.2f} vol% (峰值 {o2_ne3_post_max:.1f}%)"),
-        ("1F 燃料平均殘留 fuel_1F_NE1 (vol%)", fuel_ne1_base_mean, fuel_ne1_post_mean, f"{fuel_ne1_post_mean - fuel_ne1_base_mean:+.2f} vol% (加速燃盡)"),
-        ("1F 火區破窗後最大超壓 pres_fire (Pa)", pres_base_max, pres_post_max, f"{pres_post_max - pres_base_max:+.1f} Pa (洩壓)"),
+        ("全廠峰值熱釋放率 HRR (MW)", base_peak_mw, post_peak_mw, f"{post_peak_mw - base_peak_mw:+.1f} MW ({hrr_gain_pct:+.1f}%)"),
+        ("破窗後總釋放熱量 70–180 s (MJ)", e_base_mj, e_post_mj, f"{e_post_mj - e_base_mj:+.0f} MJ ({(e_post_mj-e_base_mj)/e_base_mj*100:+.1f}%)"),
+        ("1F 東北角峰值溫度 temp_1F_NE4 (°C)", t_ne4_base_max, t_ne4_post_max, f"{t_ne4_post_max - t_ne4_base_max:+.1f} °C"),
+        ("1F 東北角峰值溫度 temp_1F_NE3 (°C)", t_ne3_base_max, t_ne3_post_max, f"{t_ne3_post_max - t_ne3_base_max:+.1f} °C"),
+        ("1F 東北角最大同時點溫差 ΔT (°C)", 0.0, max_temp_surge, f"+{max_temp_surge:.1f} °C (t={surge_time_s:.0f} s)"),
+        ("1F 氧氣平均濃度 o2_1F_NE3 (vol%)", o2_ne3_base_mean, o2_ne3_post_mean, f"{o2_ne3_post_mean - o2_ne3_base_mean:+.2f} vol% (峰值 {o2_ne3_post_max:.1f}%)"),
+        ("1F 燃料平均殘留 fuel_1F_NE1 (vol%)", fuel_ne1_base_mean, fuel_ne1_post_mean, f"{fuel_ne1_post_mean - fuel_ne1_base_mean:+.2f} vol%"),
+        ("1F 火區破窗後最大超壓 pres_fire (Pa)", pres_base_max, pres_post_max, f"{pres_post_max - pres_base_max:+.1f} Pa ({'復燃脈衝' if pres_post_max > pres_base_max else '洩壓'})"),
         ("2F 頂部終態溫度 temp_2F_A4 @180s (°C)", t_2f_base_end, t_2f_post_end, f"{t_2f_post_end - t_2f_base_end:+.1f} °C (側向排煙)"),
     ]
-    df_t3 = pd.DataFrame(table_rows, columns=["關鍵火場指標", "基準案（無破口）", "閉環案（10 處破窗）", "變化幅度與物理意義"])
+    col_post = f"閉環案（{n_holes} 處破窗 / {breach_area_m2:.1f} m²）"
+    df_t3 = pd.DataFrame(table_rows, columns=["關鍵火場指標", "基準案（無破口）", col_post, "變化幅度與物理意義"])
     df_t3["基準案（無破口）"] = df_t3["基準案（無破口）"].round(2)
-    df_t3["閉環案（10 處破窗）"] = df_t3["閉環案（10 處破窗）"].round(2)
+    df_t3[col_post] = df_t3[col_post].round(2)
     df_t3.to_csv(table_csv_path, index=False, encoding="utf-8-sig")
 
     fig, axes = plt.subplots(2, 2, figsize=(14.0, 9.2), dpi=300)
@@ -949,16 +1025,17 @@ def generate_fig08_closed_loop_comparison(
 
     # (a) HRR 對比
     ax_a.plot(h1["Time"], h1["HRR"] / 1000.0, color="#4a5568", lw=2.0, ls="--", label=f"基準案（無破口）| 峰值={base_peak_mw:.1f} MW")
-    ax_a.plot(h2["Time"], h2["HRR"] / 1000.0, color="#c53030", lw=2.3, label=f"閉環案（20 m² 破窗）| 峰值={post_peak_mw:.1f} MW")
+    ax_a.plot(h2["Time"], h2["HRR"] / 1000.0, color="#c53030", lw=2.3, label=f"閉環案（{breach_area_m2:.1f} m² 破窗）| 峰值={post_peak_mw:.1f} MW")
     t_common = h1["Time"].values
     h2_interp = np.interp(t_common, h2["Time"].values, h2["HRR"].values) / 1000.0
     h1_mw = h1["HRR"].values / 1000.0
     ax_a.fill_between(t_common, h1_mw, h2_interp, where=(t_common >= t_exp) & (h2_interp >= h1_mw), color="#feb2b2", alpha=0.45, label="破窗補氧增燃區間")
     ax_a.axvline(t_exp, color="#1a365d", lw=1.6, ls=":")
+    peak_hrr_t = float(h2.loc[h2["HRR"].idxmax(), "Time"])
     ax_a.annotate(
-        f"峰值暴增 +{hrr_gain_pct:.1f}%\n(+{post_peak_mw-base_peak_mw:.1f} MW)",
-        xy=(float(h2.loc[h2["HRR"].idxmax(), "Time"]), post_peak_mw),
-        xytext=(128, 285),
+        f"峰值變化 {hrr_gain_pct:+.1f}%\n({post_peak_mw-base_peak_mw:+.1f} MW)",
+        xy=(peak_hrr_t, post_peak_mw),
+        xytext=(max(80.0, peak_hrr_t - 45.0), max(post_peak_mw, base_peak_mw) * 1.02),
         fontsize=8.6,
         fontweight="bold",
         color="#9b2c2c",
@@ -968,7 +1045,7 @@ def generate_fig08_closed_loop_comparison(
     ax_a.set_title("(a) 全廠總熱釋放率 HRR 對比", fontsize=11.4, fontweight="bold")
     ax_a.set_xlabel("模擬時間 (s)")
     ax_a.set_ylabel("熱釋放率 HRR (MW)")
-    ax_a.set_ylim(0, 330)
+    ax_a.set_ylim(0, max(base_peak_mw, post_peak_mw) * 1.18)
     ax_a.grid(True)
     ax_a.legend(loc="upper left", fontsize=8.0)
 
@@ -979,9 +1056,9 @@ def generate_fig08_closed_loop_comparison(
     ax_b.plot(d2["Time"], d2["temp_1F_NE3"], color="#c53030", lw=1.9, alpha=0.85, label="閉環案 temp_1F_NE3 (破窗後)")
     ax_b.axvline(t_exp, color="#1a365d", lw=1.6, ls=":")
     ax_b.annotate(
-        f"破窗後二次閃燃升溫\n最高達 {t_ne4_post_max:.0f} °C\n(同時點 ΔT = +{max_temp_surge:.0f} °C)",
-        xy=(176.0, 951.8),
-        xytext=(92, 820),
+        f"破窗後二次增溫\n最高達 {t_ne4_post_max:.0f} °C\n(同時點 ΔT = +{max_temp_surge:.0f} °C)",
+        xy=(surge_time_s, surge_post_c),
+        xytext=(max(75.0, surge_time_s - 72.0), min(920.0, surge_post_c + 80.0)),
         fontsize=8.4,
         fontweight="bold",
         color="#9c4221",
@@ -1019,17 +1096,19 @@ def generate_fig08_closed_loop_comparison(
     t1 = ax_d_r.plot(d1["Time"], d1["temp_2F_A4"], color="#f6ad55", lw=1.7, ls="--", label="基準案 2F 頂部溫度 temp_2F_A4 (°C)")
     t2 = ax_d_r.plot(d2["Time"], d2["temp_2F_A4"], color="#c05621", lw=2.0, label="閉環案 2F 頂部溫度 temp_2F_A4 (°C)")
     ax_d.axvline(t_exp, color="#1a365d", lw=1.6, ls=":")
-    ax_d.set_title("(d) 1F 破窗洩壓效應與 2F 煙熱側排降溫對比", fontsize=11.4, fontweight="bold")
+    ax_d.set_title("(d) 1F 室內壓力脈衝與 2F 煙熱側排降溫對比", fontsize=11.4, fontweight="bold")
     ax_d.set_xlabel("模擬時間 (s)")
     ax_d.set_ylabel("1F 室內相對壓力 (Pa)", color="#2f855a", fontweight="bold")
     ax_d_r.set_ylabel("2F 氣體溫度 (°C)", color="#c05621", fontweight="bold")
-    ax_d.set_ylim(-14, 42)
+    p_min = float(min(d1["pres_fire"].min(), d2["pres_fire"].min()))
+    p_max = float(max(d1["pres_fire"].max(), d2["pres_fire"].max()))
+    ax_d.set_ylim(min(-18.0, p_min * 1.18), max(45.0, p_max * 1.18))
     ax_d.grid(True)
     plines = p1 + p2 + t1 + t2
     ax_d.legend(plines, [l.get_label() for l in plines], loc="upper left", fontsize=7.6, framealpha=0.92)
 
     fig.suptitle(
-        "Stage 4 閉環驗證核心成果：爆炸破窗前後（t = 70.03 s 開啟 10 處 / ~20 m² 破口）火場演化劇變對比",
+        f"Stage 4 閉環驗證核心成果：爆炸破窗前後（t = {t_exp:.2f} s 開啟 {n_holes} 處 / {breach_area_m2:.1f} m² 破口）火場演化劇變對比",
         fontsize=13.5,
         fontweight="bold",
         y=0.995,
@@ -1054,13 +1133,14 @@ def generate_table01_and_markdown(
     out_dir: Path,
     df_t2: pd.DataFrame,
     df_t3: pd.DataFrame,
+    arch_metrics: dict[str, Any],
 ) -> None:
     t1_rows = [
         ("Stage 1 火災動力", "FDS 6.11.1", "12 個網格 (1.0 m 均勻網格)", "4 MPI × 1 OpenMP", "0 ~ 180 s", "C40-P (C16H32O4) 反應", "3D 溫度/O₂/燃料 PLOT3D", "~22 分鐘"),
-        ("Stage 2 爆炸超壓", "BlastFOAM v6.2.0 (Docker)", "0.6 m 背景 + 3 階 AMR (最高 96.7 萬格)", "6 MPI 核心平行", "0 ~ 25 ms", "JWL 炸藥 + 理想氣體 + Kurganov", "50 幀 0.5 ms 壁面 VTK", "~3.4 小時 (含續算)"),
-        ("Stage 3 空間映射", "Python 3.11 (scipy/pyvista)", "cKDTree (次分米對位 6.5–13.1 cm)", "單核心", "t = 70.03 s / 0–25 ms", "Eurocode 2/3 折減 + 35 載重分區", "多材質 Abaqus .inp", "~30 秒"),
+        ("Stage 2 爆炸超壓", "BlastFOAM v6.2.0 (Docker)", "0.6 m 背景 + 3 階 AMR (最高 110 萬格)", "6 MPI 核心平行", "0 ~ 25 ms", f"JWL 炸藥 + 高溫理想氣體 ({arch_metrics['t_amb_c']:.0f} °C) + Kurganov", f"{arch_metrics['n_vtk']} 幀 0.5 ms 壁面 VTK + 探針", "~5.3 小時 (含續算)"),
+        ("Stage 3 空間映射", "Python 3.11 (scipy/pyvista)", f"cKDTree (次分米對位 {arch_metrics['nn_min_cm']:.1f}–{arch_metrics['nn_max_cm']:.1f} cm)", "單核心", f"t = {arch_metrics['t_explosion']:.2f} s / 0–25 ms", f"Eurocode 2/3 折減 + {arch_metrics['n_load_zones']} 載重分區", "多材質 Abaqus .inp", "~30 秒"),
         ("Stage 3→4 結構破壞", "Abaqus/Explicit 2026 LE", "442 節點 / 487 單元 (S4R + B31)", "1 核心 (LE 上限)", "0 ~ 40 ms", "RC CDP + 6 mm 脆裂玻璃 + S355 鋼", "ODB → STL + damage_summary", "~1 秒"),
-        ("Stage 4 閉環回饋", "FDS 6.11.1 (timed_breach)", "12 個網格 + 10 處動態 &HOLE (~20 m²)", "4 MPI × 1 OpenMP", "0 ~ 180 s (70.05 s 觸發)", "動態開啟破窗開口改變通風邊界", "HRR / DEVC / Smokeview", "~31 分鐘"),
+        ("Stage 4 閉環回饋", "FDS 6.11.1 (timed_breach)", f"12 個網格 + {arch_metrics['n_holes']} 處動態 &HOLE ({arch_metrics['breach_area_m2']:.1f} m²)", "4 MPI × 1 OpenMP", f"0 ~ 180 s ({arch_metrics['t_explosion']:.2f} s 設定)", "動態開啟破窗開口改變通風邊界", "HRR / DEVC / Smokeview", "~33 分鐘"),
     ]
     df_t1 = pd.DataFrame(
         t1_rows,
@@ -1085,7 +1165,7 @@ def generate_table01_and_markdown(
             _df_to_md(df_t1),
             "## Table 2：Kingery-Bulmash 理論經驗公式 vs. BlastFOAM 實測誤差驗證表",
             _df_to_md(df_t2),
-            "## Table 3：爆炸破窗閉環前後（t = 70.03 s 開啟 10 處破窗）火場關鍵指標對照表",
+            f"## Table 3：爆炸破窗閉環前後（t = {arch_metrics['t_explosion']:.2f} s 開啟 {arch_metrics['n_holes']} 處 / {arch_metrics['breach_area_m2']:.1f} m² 破窗）火場關鍵指標對照表",
             _df_to_md(df_t3),
         ]
     )
@@ -1112,6 +1192,14 @@ def main() -> None:
     trig = json.loads(trigger_json.read_text(encoding="utf-8"))
     tnt = json.loads(tnt_json.read_text(encoding="utf-8"))
     dmg = json.loads((coup_dir / "damage_summary.json").read_text(encoding="utf-8"))
+    bsum = json.loads((coup_dir / "blast_mapping_summary.json").read_text(encoding="utf-8"))
+    odb_m = json.loads((coup_dir / "odb_component_metrics.json").read_text(encoding="utf-8"))
+    tdf = pd.read_csv(coup_dir / "abaqus_nodal_temperatures.csv")
+    odf = pd.read_csv(coup_dir / "abaqus_surface_overpressure.csv")
+    odf["comp"] = odf["zone_id"].apply(lambda s: str(s).split("_X")[0])
+    shell_comps = ["GLASS_WINDOWS", "SLAB_2F", "WALL_NORTH", "WALL_EAST"]
+    comp_nn_cm = [float(odf[odf["comp"] == c]["dist_to_vtk_m"].mean()) * 100.0 for c in shell_comps if (odf["comp"] == c).any()]
+    n_holes, breach_area_m2 = _parse_post_blast_holes_info(post_fds_dir / "minyung_c40p_cloud_post_blast.fds")
     exp_xyz = tuple(float(v) for v in trig["xyz_explosion"])
 
     print("[1/8] 產生 Fig 8 & Table 3 (破窗閉環前後火場四合一對比)...")
@@ -1123,22 +1211,48 @@ def main() -> None:
         base_fds_dir / "minyung_c40p_cloud_devc.csv",
         post_fds_dir / "minyung_c40p_cloud_post_blast_devc.csv",
         float(trig["t_explosion"]),
+        n_holes=n_holes,
+        breach_area_m2=breach_area_m2,
     )
 
+    print("[2/8] 產生 Fig 4 & Table 2 (Kingery-Bulmash 理論驗證對照圖)...")
+    df_t2, kb_metrics = generate_fig04_kingery_bulmash(
+        out_dir / "fig04_kingery_bulmash_validation.png",
+        out_dir / "table02_kingery_bulmash_validation.csv",
+        tnt_json,
+        coup_dir / "blast_mapping_summary.json",
+    )
+
+    g_comp = odb_m["components"]["GLASS_WINDOWS"]
     arch_metrics = {
         "t_explosion": float(trig["t_explosion"]),
         "cloud_vol": float(trig["cloud_volume_m3"]),
         "fuel_mass": float(trig["fuel_mass_kg"]),
         "w_tnt": float(tnt["W_tnt_kg"]),
+        "t_amb_c": float(tnt["T_ambient"]) - 273.15,
+        "n_vtk": len(bsum.get("vtk_times_s", [])),
+        "n_load_zones": int(bsum.get("n_active_load_zones", 0)),
+        "slab_peak_kpa": float(odf[odf["comp"] == "SLAB_2F"]["peak_overpressure_kPa"].max()),
+        "north_peak_kpa": float(odf[odf["comp"] == "WALL_NORTH"]["peak_overpressure_kPa"].max()),
+        "temp_min_c": float(tdf["temp_C"].min()),
+        "temp_max_c": float(tdf["temp_C"].max()),
+        "nn_min_cm": min(comp_nn_cm) if comp_nn_cm else 0.0,
+        "nn_max_cm": max(comp_nn_cm) if comp_nn_cm else 0.0,
+        "glass_del": int(g_comp["deleted_elements"]),
+        "glass_tot": int(g_comp["total_elements"]),
+        "glass_pct": float(g_comp["deleted_pct"]),
         "max_u_mm": float(dmg["max_displacement_m"]) * 1000.0,
-        "max_mises_mpa": float(dmg["max_mises_Pa"]) / 1e6,
+        "max_mises_mpa": float(g_comp["max_mises_MPa"]),
+        "n_holes": n_holes,
+        "breach_area_m2": breach_area_m2,
+        **kb_metrics,
         **fds_metrics,
     }
 
-    print("[2/8] 產生 Fig 1 (多物理模式閉環耦合系統架構圖)...")
+    print("[3/8] 產生 Fig 1 (多物理模式閉環耦合系統架構圖)...")
     generate_fig01_architecture(out_dir / "fig01_system_architecture.png", arch_metrics)
 
-    print("[3/8] 產生 Fig 2 (明揚 1F 東北角多材質子結構有限元素與破窗位置圖)...")
+    print("[4/8] 產生 Fig 2 (明揚 1F 東北角多材質子結構有限元素與破窗位置圖)...")
     generate_fig02_substructure(
         out_dir / "fig02_substructure_fem_model.png",
         coup_dir / "abaqus_structural_mesh.inp",
@@ -1146,18 +1260,12 @@ def main() -> None:
         exp_xyz,
     )
 
-    print("[4/8] 產生 Fig 3 (Stage 1 火場演化與爆炸觸發時序圖)...")
+    print("[5/8] 產生 Fig 3 (Stage 1 火場演化與爆炸觸發時序圖)...")
     generate_fig03_stage1_trigger(
         out_dir / "fig03_stage1_fire_and_trigger.png",
         base_fds_dir / "minyung_c40p_cloud_hrr.csv",
         base_fds_dir / "minyung_c40p_cloud_devc.csv",
         trigger_json,
-    )
-
-    print("[5/8] 產生 Fig 4 & Table 2 (Kingery-Bulmash 理論驗證對照圖)...")
-    df_t2 = generate_fig04_kingery_bulmash(
-        out_dir / "fig04_kingery_bulmash_validation.png",
-        out_dir / "table02_kingery_bulmash_validation.csv",
         tnt_json,
     )
 
@@ -1183,7 +1291,7 @@ def main() -> None:
         out_dir / "fig07_abaqus_structural_response.png",
         coup_dir / "odb_component_metrics.json",
     )
-    generate_table01_and_markdown(out_dir, df_t2, df_t3)
+    generate_table01_and_markdown(out_dir, df_t2, df_t3, arch_metrics)
 
     print(f"> 完成！所有 8 張 300 DPI 圖表與 3 張量化表格已輸出至：{out_dir}")
 

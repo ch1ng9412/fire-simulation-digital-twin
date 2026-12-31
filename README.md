@@ -12,11 +12,11 @@
 ```mermaid
 flowchart LR
     S1["Stage 1: FDS 6.x<br/>180 s 基準火場模擬<br/>(C40-P 燃燒與氣雲累積)"]
-    TR["爆炸觸發判定與 TNT 換算<br/>trigger.py + tnt_converter.py<br/>(自動偵測 t = 70.03 s, W = 1.00 kg)"]
-    S2["Stage 2: BlastFOAM v6.2.0<br/>Docker 平行 + AMR 自適應加密<br/>(0–25 ms, 50 幀高解析壁面 VTK)"]
-    S3["Stage 3: 雙場空間映射層<br/>cKDTree 次分米對位 (6.5–13.1 cm)<br/>(FDS 高溫場 + BlastFOAM 牆面超壓)"]
+    TR["爆炸觸發判定與 TNT 換算<br/>trigger.py + tnt_converter.py<br/>(自動偵測 t = 70.03 s, W = 1.08 kg)"]
+    S2["Stage 2: BlastFOAM v6.2.0<br/>Docker 平行 + 362 °C 高溫 + AMR<br/>(0–25 ms, 50 幀高解析壁面 VTK)"]
+    S3["Stage 3: 雙場空間映射層<br/>cKDTree 次分米對位 (6.1–13.1 cm)<br/>(FDS 高溫場 + BlastFOAM 牆面超壓)"]
     ABQ["Stage 3→4: Abaqus/Explicit<br/>1F 東北角多材質子結構 (442 節點)<br/>(RC CDP + 6 mm 脆裂玻璃 + 鋼構)"]
-    S4["Stage 4: FDS 動態閉環回饋<br/>timed_breach (t = 70.03 s)<br/>(自動開啟 10 處 / ~20 m² 破窗 &HOLE)"]
+    S4["Stage 4: FDS 動態閉環回饋<br/>timed_breach (t = 70.03 s)<br/>(自動開啟 4 處 / 8.1 m² 破窗 &HOLE)"]
 
     S1 -->|"3D PLOT3D / DEVC"| TR
     TR -->|"trigger.json / tnt_params.json"| S2
@@ -33,11 +33,11 @@ flowchart LR
 
 | 耦合階段 | 核心實測成果（全流程真實求解器驗證） |
 |---|---|
-| **Stage 1（FDS 基準火場 ＋ 爆炸偵測）** | 自動於 **`t = 70.03 s`** 偵測 1F 東北角 C40-P 可燃氣雲達觸發條件（雲團 `23.0 m³`、燃料 `1.87 kg`、`T = 339 °C`），換算等效 **`W_TNT = 1.00 kg`**（`α = 0.1`）。 |
-| **Stage 2（BlastFOAM 25 ms 爆波）** | 50 幀 `0.5 ms` 壁面超壓快照：`R = 6 m` 實測 `19.32 kPa` 與 Kingery-Bulmash 理論僅差 **`-9.0%`**（抵達時間誤差 **`+3.5%`**），並捕捉東牆 **`2.23×`** 反射放大效應（`12.42 kPa`）。 |
-| **Stage 3（空間對位與雙場映射）** | FDS 溫度場（`76.2 ~ 925.8 °C`）與 BlastFOAM 峰值超壓（2F 樓板 `138.6 kPa`、北牆 `64.0 kPa`、玻璃窗 `63.5 kPa`、東牆 `19.4 kPa`）以 **`6.5–13.1 cm`** 次分米精度對位至多材質子結構。 |
-| **Stage 3→4（Abaqus/Explicit 2026）** | 442 節點 / 487 單元多材質模型（Eurocode 2/3 高溫折減 ＋ `*MPC PIN` 鋁窗鉸接），`0–40 ms` 0 Error 完成求解：6 mm 退火玻璃窗真實碎裂 **`22 / 34 單元（64.7%）`**（`max U = 94.1 mm`、`max Mises = 27.1 MPa`），RC 牆板與鋼構框架維持承載。 |
-| **Stage 4（FDS 180 s 破窗閉環對比）** | `t = 70.05 s` 開啟 10 處破窗 `&HOLE`（約 `20 m²`）後，外界補氧引發劇烈增燃：峰值 HRR 由 `230.6 MW → 298.3 MW`（**`+29.4% / +67.7 MW`**）、70–180 s 總釋熱量 **`+34.9% (+6.3 GJ)`**、1F 火區同時點最大升溫 **`+645.6 °C`**。 |
+| **Stage 1（FDS 基準火場 ＋ 爆炸偵測）** | 自動於 **`t = 70.03 s`** 偵測 1F 東北角 C40-P 可燃氣雲達觸發條件（雲團 `29.0 m³`、燃料 `2.01 kg`、`T = 362.2 °C`），換算等效 **`W_TNT = 1.08 kg`**（`α = 0.1`）。 |
+| **Stage 2（BlastFOAM 25 ms 高溫爆波）** | 真實 `362.2 °C` 火場高溫理想氣體（`c₀ = 505.3 m/s`）、50 幀 `0.5 ms` 壁面超壓快照：`R = 6 m` 實測 `23.26 kPa` 與 Kingery-Bulmash 理論僅差 **`+5.0%`**（高溫抵達時間誤差 **`+3.1%`**），並捕捉東牆 **`1.91×`** 反射放大效應（`13.06 kPa`）與完整正負壓雙相。 |
+| **Stage 3（空間對位與雙場映射）** | FDS 溫度場（`76.2 ~ 925.8 °C`）與 BlastFOAM 峰值超壓（2F 樓板 `152.3 kPa`、玻璃窗 `75.5 kPa`、北牆 `75.2 kPa`、東牆 `36.0 kPa`）以 **`6.1–13.1 cm`** 次分米精度對位至多材質子結構，並補上 `25→27 ms` 平滑衰減尾段。 |
+| **Stage 3→4（Abaqus/Explicit 2026）** | 442 節點 / 487 單元多材質模型（Eurocode 2/3 高溫折減 ＋ `*MPC PIN` 鋁窗鉸接），`0–40 ms` 0 Error / 0 Warning 完成求解（能量漂移僅 **`0.0006%`**）：6 mm 退火玻璃窗真實碎裂 **`9 / 34 單元（26.5%）`**（`max U = 61.2 mm`、`max Mises = 23.4 MPa`），RC 牆板與鋼構框架維持承載。 |
+| **Stage 4（FDS 180 s 破窗閉環對比）** | `t = 70.05 s` 開啟 4 處破窗 `&HOLE`（`8.07 m²`）後，外界補氧引發劇烈二次增燃：峰值 HRR 由 `230.6 MW → 438.0 MW`（**`+89.9% / +207.4 MW`**）、70–180 s 總釋熱量 **`+26.9% (+4.9 GJ)`**、1F 火區同時點最大升溫 **`+636.1 °C`**，並誘發 `+102.9 Pa` 復燃壓力脈衝與 2F 側排降溫 `-70.3 °C`。 |
 
 ---
 
@@ -234,7 +234,7 @@ fire-simulation-digital-twin/
 │   ├── 0928minyung.fds                 # 明揚廠房基礎幾何 FDS 檔
 │   ├── minyung_360s/                   # 360 s 測試設定檔
 │   ├── minyung_c40p_cloud/             # Stage 1：180 s C40-P 基準火場輸入檔
-│   └── minyung_post_blast/             # Stage 4：含 10 處動態破窗 (&HOLE) 閉環 FDS 檔
+│   └── minyung_post_blast/             # Stage 4：含 4 處動態破窗 (&HOLE, 8.1 m²) 閉環 FDS 檔
 └── scripts/
     ├── pyproject.toml                  # Python 套件與專案設定（uv / hatchling）
     ├── uv.lock                         # uv 精準鎖定版本檔
@@ -248,7 +248,7 @@ fire-simulation-digital-twin/
     │   ├── coupling/                   # 雙場空間映射、子結構建模與 FDS 閉環幾何回饋
     │   ├── abaqus/                     # Abaqus CLI 執行器、ODB 破損 STL 與指標擷取
     │   └── visualization/              # Stage C 300 DPI 圖表與 Kingery-Bulmash 驗證產生器
-    └── test/                           # pytest 自動化單元與整合測試（13 項測試）
+    └── test/                           # pytest 自動化單元與整合測試（21 項測試）
 ```
 
 > **說明**：`data/`、`blastfoam/minyung_blast/` 與各軟體運算產出（`.q`、`.restart`、`.vtk`、`.odb` 等數 GB 檔案）均已設定於 `.gitignore`，Clone 後依上方步驟即可完整重建。

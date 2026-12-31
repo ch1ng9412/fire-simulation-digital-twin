@@ -1205,18 +1205,12 @@
 ! =============================================================================
 ! Stage 4 動態閉環回饋（模式：timed_breach | 爆炸時刻 t=70.03 s）
 ! 由 Abaqus 結構破壞分析匯回之破口 (&HOLE) 與坍塌殘骸 (&OBST)
-! 破壞比例：4.52% (22/487 單元)
+! 破壞比例：1.85% (9/487 單元)
 ! =============================================================================
-&DEVC ID='Blast_Time_Trigger', QUANTITY='TIME', XYZ=260.545,172.755,0.382, SETPOINT=70.03, INITIAL_STATE=.FALSE. /
-&HOLE ID='Blast_Breach_001', XB=256.933,258.914,178.250,178.750,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_002', XB=260.895,264.857,178.250,178.750,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_003', XB=266.838,268.819,178.250,178.750,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_004', XB=256.933,257.924,178.250,178.750,1.900,2.800, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_005', XB=261.886,263.867,178.250,178.750,1.900,2.800, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_006', XB=266.838,267.829,178.250,178.750,1.900,2.800, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_007', XB=270.550,271.050,168.500,171.500,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_008', XB=270.550,271.050,172.500,176.500,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_009', XB=270.550,271.050,169.500,170.500,1.900,2.800, DEVC_ID='Blast_Time_Trigger' /
-&HOLE ID='Blast_Breach_010', XB=270.550,271.050,173.500,175.500,1.900,2.800, DEVC_ID='Blast_Time_Trigger' /
+&DEVC ID='Blast_Time_Trigger', QUANTITY='TIME', XYZ=260.365,172.724,0.444, SETPOINT=70.03, INITIAL_STATE=.FALSE. /
+&HOLE ID='Blast_Breach_001', XB=261.886,263.867,178.250,178.750,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
+&HOLE ID='Blast_Breach_002', XB=266.838,268.819,178.250,178.750,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
+&HOLE ID='Blast_Breach_003', XB=270.550,271.050,172.500,175.500,1.000,1.900, DEVC_ID='Blast_Time_Trigger' /
+&HOLE ID='Blast_Breach_004', XB=270.550,271.050,174.500,176.500,1.900,2.800, DEVC_ID='Blast_Time_Trigger' /
 
 &TAIL /
