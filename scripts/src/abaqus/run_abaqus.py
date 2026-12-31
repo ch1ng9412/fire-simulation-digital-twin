@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import platform
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -19,6 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 COMMON_ABAQUS_PATHS = (
+    # Windows (Program Files & C:\SIMULIA)
     Path(r"C:\Program Files\SIMULIA\Commands\abaqus.bat"),
     Path(r"C:\Program Files\SIMULIA\Commands\abq2026le.bat"),
     Path(r"C:\Program Files\SIMULIA\Commands\abq2026.bat"),
@@ -29,9 +31,14 @@ COMMON_ABAQUS_PATHS = (
     Path(r"C:\SIMULIA\Commands\abq2024.bat"),
     Path(r"C:\SIMULIA\Commands\abq2023.bat"),
     Path(r"C:\SIMULIA\Commands\abq2022.bat"),
+    # Linux / HPC common locations
+    Path("/usr/local/bin/abaqus"),
+    Path("/opt/SIMULIA/Commands/abaqus"),
+    Path("/var/DassaultSystemes/SIMULIA/Commands/abaqus"),
 )
 
 EXPORT_SCRIPT_PATH = Path(__file__).parent / "export_odb_damaged_stl.py"
+METRICS_SCRIPT_PATH = Path(__file__).parent / "extract_odb_metrics.py"
 
 
 @dataclass
@@ -45,7 +52,15 @@ class AbaqusRunResult:
 
 
 def find_abaqus_executable(preferred: str = "abaqus") -> Optional[str]:
-    """尋找可用的 Abaqus 執行檔路徑。"""
+    """尋找可用的 Abaqus 執行檔路徑（優先檢查 ABAQUS_CMD 環境變數、系統 PATH，再掃描常見安裝目錄）。"""
+    env_cmd = os.environ.get("ABAQUS_CMD")
+    if env_cmd:
+        p = Path(env_cmd)
+        if p.exists():
+            return str(p)
+        found_env = shutil.which(env_cmd)
+        if found_env:
+            return found_env
     found = shutil.which(preferred)
     if found:
         return found
@@ -60,15 +75,31 @@ def check_abaqus_ready(preferred: str = "abaqus") -> tuple[bool, str]:
     if exe is None:
         return (
             False,
-            f"系統中找不到 '{preferred}' 指令（也未在 C:\\SIMULIA\\Commands 發現安裝）。"
-            "請先安裝 Abaqus 並將 Commands 目錄加入系統 PATH。",
+            f"系統中找不到 '{preferred}' 指令（已搜尋 ABAQUS_CMD、PATH 與常見 SIMULIA 安裝目錄）。"
+            "請先安裝 Abaqus（或設定 ABAQUS_CMD 環境變數），或於 Stage 4 使用 --simulate-damage 降級模式。",
         )
     return True, exe
 
 
+def _is_ascii_path(path: Path) -> bool:
+    try:
+        str(path).encode("ascii")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def _build_ascii_safe_env(work_dir: Path) -> tuple[dict[str, str], Path]:
-    """為 Abaqus 建立純 ASCII 暫存目錄並覆寫 TEMP/TMP，避免中文 Windows 使用者路徑導致 Abaqus 報錯。"""
-    scratch_dir = work_dir / "_abaqus_scratch"
+    """為 Abaqus 建立純 ASCII 暫存目錄並覆寫 TEMP/TMP，避免非 ASCII 使用者路徑導致 Abaqus 報錯。"""
+    custom_scratch = os.environ.get("ABAQUS_SCRATCH_DIR")
+    if custom_scratch:
+        scratch_dir = Path(custom_scratch)
+    elif _is_ascii_path(work_dir):
+        scratch_dir = work_dir / "_abaqus_scratch"
+    elif platform.system() == "Windows":
+        scratch_dir = Path("C:/Temp/abaqus_scratch")
+    else:
+        scratch_dir = Path("/tmp/abaqus_scratch")
     scratch_dir.mkdir(parents=True, exist_ok=True)
     env = os.environ.copy()
     env["TEMP"] = str(scratch_dir)
@@ -275,6 +306,15 @@ def main() -> None:
         abaqus_cmd=args.abaqus_cmd,
         dry_run=args.dry_run,
     )
+    if not args.dry_run and METRICS_SCRIPT_PATH.exists() and res.odb_path.exists():
+        exe = find_abaqus_executable(args.abaqus_cmd) or args.abaqus_cmd
+        env, _ = _build_ascii_safe_env(res.work_dir)
+        metrics_json = res.work_dir / "odb_component_metrics.json"
+        subprocess.run(
+            [exe, "python", str(METRICS_SCRIPT_PATH.resolve()), str(res.odb_path.resolve()), str(metrics_json.resolve())],
+            env=env,
+            check=False,
+        )
 
 
 if __name__ == "__main__":

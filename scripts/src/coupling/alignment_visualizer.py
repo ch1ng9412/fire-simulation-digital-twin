@@ -23,8 +23,18 @@ from src.coupling.blast_pressure_mapper import BlastMappingResult, load_wall_vtk
 from src.coupling.fds_temp_mapper import TemperatureMappingResult
 from src.coupling.structural_mesh import StructuralMesh
 
-# 設定中文字型備援，避免圖表標題亂碼
-plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Taipei Sans TC Beta", "SimHei", "DejaVu Sans"]
+# 跨平台繁體中文字型備援（Windows / macOS / Linux）
+plt.rcParams["font.sans-serif"] = [
+    "Microsoft JhengHei",
+    "PingFang TC",
+    "Noto Sans CJK TC",
+    "Noto Sans TC",
+    "WenQuanYi Micro Hei",
+    "Heiti TC",
+    "Taipei Sans TC Beta",
+    "SimHei",
+    "DejaVu Sans",
+]
 plt.rcParams["axes.unicode_minus"] = False
 
 

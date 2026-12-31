@@ -33,6 +33,7 @@ import numpy as np
 import pandas as pd
 import trimesh
 
+from src.config.setting import PROJECT_ROOT
 from src.coupling.structural_mesh import StructuralMesh, load_abaqus_inp_mesh
 
 BBox = tuple[float, float, float, float, float, float]
@@ -546,12 +547,12 @@ def generate_fds_restart_case(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Stage 4：Abaqus 破壞幾何 → FDS 閉環回饋案例產生器")
-    parser.add_argument("--base-fds", type=str, default=r"..\fds\minyung_c40p_cloud\minyung_c40p_cloud.fds", help="原始 FDS 檔")
-    parser.add_argument("--coupling-dir", type=str, default=r"..\data\abaqus_coupling", help="Stage 3/4 耦合資料夾")
-    parser.add_argument("--trigger-json", type=str, default=r"..\data\trigger.json", help="trigger.json 路徑（讀取 t_explosion）")
+    parser.add_argument("--base-fds", type=str, default=str(PROJECT_ROOT / "fds" / "minyung_c40p_cloud" / "minyung_c40p_cloud.fds"), help="原始 FDS 檔")
+    parser.add_argument("--coupling-dir", type=str, default=str(PROJECT_ROOT / "data" / "abaqus_coupling"), help="Stage 3/4 耦合資料夾")
+    parser.add_argument("--trigger-json", type=str, default=str(PROJECT_ROOT / "data" / "trigger.json"), help="trigger.json 路徑（讀取 t_explosion）")
     parser.add_argument("--damage-json", type=str, default=None, help="Abaqus 匯出的 damage_summary.json（省略時可開 --simulate-damage）")
     parser.add_argument("--debris-stl", type=str, default=None, help="選用：坍塌殘骸 STL 路徑")
-    parser.add_argument("--output-dir", type=str, default=r"..\fds\minyung_post_blast", help="閉環案例輸出目錄")
+    parser.add_argument("--output-dir", type=str, default=str(PROJECT_ROOT / "fds" / "minyung_post_blast"), help="閉環案例輸出目錄")
     parser.add_argument("--mode", choices=("timed_breach", "post_blast_only", "binary_restart"), default="timed_breach", help="回饋重啟模式")
     parser.add_argument("--t-end", type=float, default=180.0, help="模擬結束時間 (s)")
     parser.add_argument("--voxel-size", type=float, default=1.0, help="殘骸體素化尺寸 (m)")

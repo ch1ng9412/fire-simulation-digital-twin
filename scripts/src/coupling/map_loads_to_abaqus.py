@@ -4,9 +4,9 @@
 
 使用方式：
     uv run python -m src.coupling.map_loads_to_abaqus \
-        --fds-case ..\fds\minyung_c40p_cloud \
-        --blast-case ..\blastfoam\minyung_blast \
-        --trigger-json ..\data\trigger.json
+        --fds-case ../fds/minyung_c40p_cloud \
+        --blast-case ../blastfoam/minyung_blast \
+        --trigger-json ../data/trigger.json
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from src.config.setting import PROJECT_ROOT
 from src.coupling.alignment_visualizer import (
     plot_alignment_check,
     plot_mapped_temp_and_pressure,
@@ -387,10 +388,10 @@ def run_stage3_mapping(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Stage 3：FDS 溫度 ＋ BlastFOAM 牆面超壓 → Abaqus 空間映射")
-    parser.add_argument("--fds-case", type=str, default=r"..\fds\minyung_c40p_cloud", help="FDS 案例輸出目錄")
-    parser.add_argument("--blast-case", type=str, default=r"..\blastfoam\minyung_blast", help="BlastFOAM 案例目錄")
-    parser.add_argument("--trigger-json", type=str, default=r"..\data\trigger.json", help="trigger.json 路徑")
-    parser.add_argument("--output-dir", type=str, default=r"..\data\abaqus_coupling", help="Stage 3 輸出目錄")
+    parser.add_argument("--fds-case", type=str, default=str(PROJECT_ROOT / "fds" / "minyung_c40p_cloud"), help="FDS 案例輸出目錄")
+    parser.add_argument("--blast-case", type=str, default=str(PROJECT_ROOT / "blastfoam" / "minyung_blast"), help="BlastFOAM 案例目錄")
+    parser.add_argument("--trigger-json", type=str, default=str(PROJECT_ROOT / "data" / "trigger.json"), help="trigger.json 路徑")
+    parser.add_argument("--output-dir", type=str, default=str(PROJECT_ROOT / "data" / "abaqus_coupling"), help="Stage 3 輸出目錄")
     parser.add_argument("--abaqus-inp", type=str, default=None, help="選用：匯入外部既有 Abaqus .inp 結構網格")
     parser.add_argument("--elem-size", type=float, default=1.0, help="代表性結構網格單元尺寸 (m)")
     parser.add_argument("--zone-grid", type=float, default=4.0, help="載重分區聚合網格尺寸 (m)")

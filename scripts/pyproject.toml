@@ -3,9 +3,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "scripts"
-version = "0.1.0"
-description = "Add your description here"
+name = "fire-simulation-digital-twin"
+version = "1.0.0"
+description = "Multi-physics closed-loop fire-blast-structure digital twin coupling pipeline (FDS 6.x + BlastFOAM v6.2.0 + Abaqus/Explicit)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

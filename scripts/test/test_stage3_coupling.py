@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from src.config.setting import PROJECT_ROOT
 from src.coupling import (
@@ -69,6 +70,8 @@ def test_stage3_real_mingyang_outputs() -> None:
     trigger_path = PROJECT_ROOT / "data" / "trigger.json"
 
     if not (out_dir / "abaqus_coupled_job.inp").exists():
+        if not trigger_path.exists() or not (blast_dir / "postProcessing" / "wallOverpressure").exists():
+            pytest.skip("尚未執行 Stage 1/2 實算案例（fresh clone 環境），略過明揚實算輸出檢核")
         run_stage3_mapping(
             fds_case_dir=fds_dir,
             blast_case_dir=blast_dir,

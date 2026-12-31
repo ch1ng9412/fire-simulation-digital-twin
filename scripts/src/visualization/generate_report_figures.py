@@ -35,12 +35,23 @@ import numpy as np
 import pandas as pd
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
+from src.config.setting import PROJECT_ROOT
 from src.coupling.blast_pressure_mapper import load_wall_vtk_snapshots
 from src.coupling.fds_temp_mapper import compute_eurocode_reduction_factors
 from src.coupling.structural_mesh import load_abaqus_inp_mesh
 
-# 出版級中文字型與樣式設定
-plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Taipei Sans TC Beta", "SimHei", "DejaVu Sans"]
+# 跨平台出版級中文字型與樣式設定（Windows / macOS / Linux）
+plt.rcParams["font.sans-serif"] = [
+    "Microsoft JhengHei",
+    "PingFang TC",
+    "Noto Sans CJK TC",
+    "Noto Sans TC",
+    "WenQuanYi Micro Hei",
+    "Heiti TC",
+    "Taipei Sans TC Beta",
+    "SimHei",
+    "DejaVu Sans",
+]
 plt.rcParams["axes.unicode_minus"] = False
 plt.rcParams["axes.edgecolor"] = "#333333"
 plt.rcParams["axes.linewidth"] = 0.9
@@ -1082,8 +1093,8 @@ def generate_table01_and_markdown(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="產出階段 C 全部 300 DPI 圖表 (Fig 1-8) 與驗證表格 (Table 1-3)")
-    parser.add_argument("--project-root", type=str, default=r"..", help="專案根目錄路徑")
-    parser.add_argument("--output-dir", type=str, default=r"..\data\report_figures", help="圖表與表格輸出目錄")
+    parser.add_argument("--project-root", type=str, default=str(PROJECT_ROOT), help="專案根目錄路徑")
+    parser.add_argument("--output-dir", type=str, default=str(PROJECT_ROOT / "data" / "report_figures"), help="圖表與表格輸出目錄")
     args = parser.parse_args()
 
     root = Path(args.project_root).resolve()
